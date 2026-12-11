@@ -37,11 +37,12 @@ class VegetationOcclusionTests(unittest.TestCase):
         green += rng.integers(-20, 21, size=(36, 16, 1))
         current[132:168, 160:176] = green
 
-        for sibling_x, defect, reason in (
-            (184, "vegetation", "Светофор перекрыт растительностью"),
-            (180, None, "Светофор не найден на прежнем месте — проверить"),
+        for sibling_x, residual, status, defect, reason in (
+            (184, .30, "WARNING", "vegetation", "Светофор перекрыт растительностью"),
+            (180, .90, "WARNING", None, "Светофор не найден на прежнем месте — проверить"),
+            (180, .30, "ALERT", "removed", "Светофор отсутствует в видимой области"),
         ):
-            with self.subTest(sibling_x=sibling_x):
+            with self.subTest(sibling_x=sibling_x, residual=residual):
                 placed = current.copy()
                 placed[132:168, sibling_x:sibling_x+16] = housing
                 moved = cv2.warpAffine(placed, np.float32([[1, 0, 10], [0, 1, 0]]), (400, 300))
@@ -50,9 +51,10 @@ class VegetationOcclusionTests(unittest.TestCase):
                     patch.object(cv, "detect_frames", return_value=(lights, [sibling])),
                     patch.object(cv, "moving_boxes", return_value=([], [])),
                     patch.object(cv, "recover_lights", return_value=[]),
+                    patch.object(cv, "residual_structure", return_value=residual),
                 ):
                     result = cv.analyze_pair(reference, moved)
                 self.assertTrue(result.alignment.camera_moved)
                 light = result.lights[0]
-                self.assertEqual((light.status, light.defect), ("WARNING", defect))
+                self.assertEqual((light.status, light.defect), (status, defect))
                 self.assertEqual(light.reason, reason)

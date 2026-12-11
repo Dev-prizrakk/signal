@@ -154,14 +154,14 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                 cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture,
                                          support=light.mask)
                 if cover >= cfg.vegetation_fraction:
-                    status = "WARNING"
-                    if (other is None and alignment.camera_moved
-                            and adjacent_housing_shifted(light, ref, current, matches)):
-                        defect, reason = None, UNCONFIRMED_MISSING
-                    else:
-                        defect, reason = "vegetation", "Светофор перекрыт растительностью"
+                    # Near a mount shifted by the camera, exposed background can look like leaf cover.
+                    # Let the removal checks below look for surviving edges or a foreground object.
+                    shifted_mount = (other is None and alignment.camera_moved
+                                     and adjacent_housing_shifted(light, ref, current, matches))
+                    if not shifted_mount:
+                        status, defect, reason = "WARNING", "vegetation", "Светофор перекрыт растительностью"
                         metrics = {"vegetation_cover": cover}
-                    other, cur_confidence, confidence = None, None, 0.
+                        other, cur_confidence, confidence = None, None, 0.
             local_exposure = (phase_changed and defect == "removed"
                               and local_exposure_change(ref_gray, registered_gray, light.box))
             if status == "ALERT" and (exposure or local_exposure or
