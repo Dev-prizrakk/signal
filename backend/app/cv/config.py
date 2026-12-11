@@ -67,6 +67,7 @@ class PairConfig:
     added_ref_similarity: float = .5
     reliable_confidence: float = .45
     same_structure: float = .60
+    strong_change: float = .2272
     housing_visible: float = .40
     residual_max: float = .65
     blur_ratio: float = .25

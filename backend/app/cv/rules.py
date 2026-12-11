@@ -648,10 +648,8 @@ def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, si
               residual=0., blurred=False):
     """Keep weak geometry evidence from raising a warning.
 
-    The detector mask follows the lit lamp segments, so size, axis and appearance of a light move with the signal
-    phase and the exposure. A warning is therefore trusted only when the pair has no phase or exposure change, the
-    detection is reliable and the housing structure (housing_similarity) really disagrees. Alert rules are not
-    touched, except for a weakly detected light whose housing is still visible at the old place.
+    The detector mask follows the lit lamp segments, so phase and exposure can change the apparent shape.
+    A strong structural disagreement can still confirm a geometric warning if detection confidence is high.
     """
     if status == "ALERT" and defect == "removed" and residual >= cfg.residual_max:
         # Edges are still at the old place: a housing the detector missed, a cabinet or a blurred light.
@@ -663,8 +661,10 @@ def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, si
     if status != "WARNING":
         return status, defect, reason
     unreliable = exposure or phase_changed or confidence < cfg.reliable_confidence
-    if defect in GEOMETRIC and (unreliable or similarity >= cfg.same_structure):
-        return "OK", None, "Изменение корпуса не подтверждено: фаза сигнала, освещение или слабая детекция"
+    if defect in GEOMETRIC:
+        strong_change = confidence >= cfg.reliable_confidence and similarity < cfg.strong_change
+        if (unreliable and not strong_change) or similarity >= cfg.same_structure:
+            return "OK", None, "Изменение корпуса не подтверждено: фаза сигнала, освещение или слабая детекция"
     if defect == "removed":
         if similarity >= cfg.same_structure:
             return "OK", None, "Корпус совпадает по структуре"

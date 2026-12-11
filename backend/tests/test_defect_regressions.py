@@ -98,6 +98,23 @@ class DefectRegressionTests(unittest.TestCase):
         light = self.analyze(self.background, [])
         self.assertEqual((light.status, light.defect), ("ALERT", "removed"))
 
+    def test_strong_geometric_warning_survives_phase_or_exposure_change(self):
+        cfg = cv.PairConfig()
+        for exposure, phase_changed in ((True, False), (False, True), (True, True)):
+            for similarity, confidence, expected in (
+                (.22710785269737244, .85, ("WARNING", "broken")),
+                (.228, .85, ("OK", None)),
+                (.10, .30, ("OK", None)),
+            ):
+                with self.subTest(exposure=exposure, phase=phase_changed, similarity=similarity,
+                                  confidence=confidence):
+                    status, defect, _ = cv.calm_down(
+                        "WARNING", "broken", "Видимая часть корпуса уменьшилась",
+                        exposure=exposure, phase_changed=phase_changed, confidence=confidence,
+                        similarity=similarity, cfg=cfg,
+                    )
+                    self.assertEqual((status, defect), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
