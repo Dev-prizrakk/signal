@@ -446,7 +446,7 @@ def process_single(image: np.ndarray, *, source: str, source_name: str,
             lights.append(entry)
 
         annotated_path = str(folder / "annotated.jpg")
-        _write_image(annotated_path, annotate(image, lights))
+        _write_image(Path(annotated_path), annotate(image, lights))
 
         _insert_analysis_lights(analysis_id, lights)
         _finish_analysis(
