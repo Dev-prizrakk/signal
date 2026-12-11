@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../lib/api'
-import { formatDateTime } from '../lib/format'
+import { formatAnalysisStatus, formatDateTime } from '../lib/format'
 
 const router = useRouter()
 const analyses = ref([])
@@ -13,7 +13,6 @@ const SOURCE_TITLE = {
   camera: 'Камера', catalog: 'Ручной каталог',
 }
 const STATUS_KIND = { done: 'success', error: 'danger', processing: 'info', pending: 'muted' }
-const STATUS_TITLE = { done: 'Успешно', error: 'Ошибка', processing: 'Выполняется', pending: 'Ожидает' }
 
 onMounted(async () => {
   analyses.value = await api.get('/api/analyses')
@@ -58,7 +57,7 @@ onMounted(async () => {
             <td>{{ analysis.warnings }}</td>
             <td>
               <span class="badge" :class="STATUS_KIND[analysis.status] || 'muted'">
-                {{ STATUS_TITLE[analysis.status] || analysis.status }}
+                {{ formatAnalysisStatus(analysis.status) }}
               </span>
             </td>
           </tr>

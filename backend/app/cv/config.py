@@ -54,7 +54,7 @@ class PairConfig:
     unchanged_error: float = .25
     phase_unchanged_error: float = .42
     housing_edge_similarity: float = .79
-    exposure_delta: float = 42
+    exposure_delta: float = 30
     glare_fraction: float = .13
     fragment_keep_error: float = 13
     fragment_loss_error: float = 23
@@ -65,6 +65,11 @@ class PairConfig:
     added_confidence: float = .75
     added_min_px: float = 8
     added_ref_similarity: float = .5
+    reliable_confidence: float = .45
+    same_structure: float = .60
+    housing_visible: float = .40
+    residual_max: float = .65
+    blur_ratio: float = .25
     hanging_enabled: bool = True
     hanging_max_y: float = .65
 

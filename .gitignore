@@ -8,6 +8,7 @@ task-source/
 
 # Рабочие данные приложения: база, загруженные и сгенерированные кадры
 storage/
+/storage-backup-*/
 
 # Веса yolo11n.pt — скачиваются при установке (см. README_PROJECT.md)
 backend/weights/*.pt

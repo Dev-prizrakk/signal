@@ -454,3 +454,115 @@ def new_lights(current, matched, ref, vehicles, cfg, ref_gray=None, cur_gray=Non
             continue  # the same structure is already on the reference, the detector just missed it there
         found.append(light)
     return sorted(found, key=lambda light: (light.box[1], light.box[0]))
+
+
+def housing_similarity(ref_bgr, cur_bgr, box, max_shift=None):
+    """Structure match of the housing region between aligned frames, blind to lamp phase, colour and exposure.
+
+    Lit pixels (lamps, figures, digits) are masked out in both frames, gradients are compared by orientation
+    (doubled angle, so a day/night polarity flip does not matter) after normalising their magnitude, and a small
+    shift search absorbs the registration residual. Returns (score in 0..1, (dx, dy) of the best shift).
+    """
+    x, y, w, h = box
+    size = max(w, h)
+    pad = max(3, round(.15 * size))
+    shift = max(2, round(.12 * size)) if max_shift is None else max_shift
+    margin = pad + shift
+    top, left = max(y - margin, 0), max(x - margin, 0)
+    bottom, right = min(y + h + margin, ref_bgr.shape[0]), min(x + w + margin, ref_bgr.shape[1])
+    a, b = ref_bgr[top:bottom, left:right], cur_bgr[top:bottom, left:right]
+    if min(a.shape[:2]) < 8 or min(b.shape[:2]) < 8:
+        return 0., (0, 0)
+    lit = _lamp_pixels(a) | _lamp_pixels(b)
+    lit = cv2.dilate(lit.astype(np.uint8), np.ones((3, 3), np.uint8)) != 0
+    fields = []
+    for patch in (a, b):
+        gray = cv2.GaussianBlur(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY).astype(np.float32), (3, 3), .8)
+        gx, gy = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+        magnitude = np.hypot(gx, gy)
+        scale = max(float(np.percentile(magnitude[~lit], 90)) if (~lit).any() else 0., 1.)
+        z = (gx + 1j * gy) ** 2 / np.maximum(magnitude, 1e-3) / scale  # doubled angle, magnitude kept
+        z[lit] = 0
+        fields.append(np.clip(z.real, -2, 2) + 1j * np.clip(z.imag, -2, 2))
+    za, zb = fields
+    oy, ox = y - top, x - left
+    core = (slice(max(oy - pad, 0), oy + h + pad), slice(max(ox - pad, 0), ox + w + pad))
+    template = za[core]
+    best, where = 0., (0, 0)
+    for dy in range(-shift, shift + 1):
+        for dx in range(-shift, shift + 1):
+            ys, xs = core[0].start + dy, core[1].start + dx
+            ye, xe = ys + template.shape[0], xs + template.shape[1]
+            if ys < 0 or xs < 0 or ye > zb.shape[0] or xe > zb.shape[1]:
+                continue
+            other = zb[ys:ye, xs:xe]
+            denominator = np.sqrt(np.sum(np.abs(template) ** 2) * np.sum(np.abs(other) ** 2))
+            if denominator < 1e-3:
+                continue
+            score = float(np.real(np.sum(template * np.conj(other))) / denominator)
+            if score > best:
+                best, where = score, (dx, dy)
+    return max(best, 0.), where
+
+
+GEOMETRIC = {"tilt", "rotation", "replaced", "broken", "door_open"}
+
+
+def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, similarity, cfg,
+              residual=0., blurred=False):
+    """Keep weak geometry evidence from raising a warning.
+
+    The detector mask follows the lit lamp segments, so size, axis and appearance of a light move with the signal
+    phase and the exposure. A warning is therefore trusted only when the pair has no phase or exposure change, the
+    detection is reliable and the housing structure (housing_similarity) really disagrees. Alert rules are not
+    touched, except for a weakly detected light whose housing is still visible at the old place.
+    """
+    if status == "ALERT" and defect == "removed" and residual >= cfg.residual_max:
+        # Edges are still at the old place: a housing the detector missed, a cabinet or a blurred light.
+        return "NOT_FOUND", None, ("Изображение искажено (капли/размытие)" if blurred
+                                   else "На прежнем месте виден объект, светофор не найден детектором")
+    if (status == "ALERT" and defect == "removed" and confidence < cfg.reliable_confidence
+            and similarity >= cfg.housing_visible):
+        return "WARNING", defect, "Корпус виден на прежнем месте, уверенность детектора низкая"
+    if status != "WARNING":
+        return status, defect, reason
+    unreliable = exposure or phase_changed or confidence < cfg.reliable_confidence
+    if defect in GEOMETRIC and (unreliable or similarity >= cfg.same_structure):
+        return "OK", None, "Изменение корпуса не подтверждено: фаза сигнала, освещение или слабая детекция"
+    if defect == "removed":
+        if similarity >= cfg.same_structure:
+            return "OK", None, "Корпус совпадает по структуре"
+        if unreliable:
+            return "NOT_FOUND", None, "Светофор не найден: освещение или фаза сигнала изменились"
+    return status, defect, reason
+
+
+
+
+def local_sharpness(ref_gray, cur_gray, box):
+    """Laplacian-variance ratio (current / reference) around a light; small values mean blur or rain on the lens."""
+    x, y, w, h = box
+    pad = max(w, h)
+    window = (slice(max(y - pad, 0), y + h + pad), slice(max(x - pad, 0), x + w + pad))
+    a, b = (float(cv2.Laplacian(gray[window], cv2.CV_32F).var()) for gray in (ref_gray, cur_gray))
+    return b / max(a, 1e-3)
+
+
+def residual_structure(ref_gray, cur_gray, box):
+    """How much of the light's edge structure is still at its place: (box vs ring gradient energy) cur / ref.
+
+    A light that was taken away leaves a smooth patch (small value); a housing, cabinet or blurred light that is
+    still there keeps its edges (about 1 or more).
+    """
+    x, y, w, h = box
+    pad = max(w, h)
+
+    def energy(gray):
+        blurred = cv2.GaussianBlur(gray.astype(np.float32), (3, 3), .8)
+        magnitude = np.hypot(cv2.Sobel(blurred, cv2.CV_32F, 1, 0), cv2.Sobel(blurred, cv2.CV_32F, 0, 1))
+        inner = magnitude[y:y + h, x:x + w]
+        window = magnitude[max(y - pad, 0):y + h + pad, max(x - pad, 0):x + w + pad]
+        ring = (window.sum() - inner.sum()) / max(window.size - inner.size, 1)
+        return float(inner.mean()) / max(float(ring), 1e-3)
+
+    return energy(cur_gray) / max(energy(ref_gray), 1e-3)

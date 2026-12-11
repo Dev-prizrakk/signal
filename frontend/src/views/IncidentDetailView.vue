@@ -87,9 +87,17 @@ async function setStatus(status) { await update({ status }) }
               <div class="img-caption">Состояние на момент обнаружения</div>
             </div>
           </div>
-          <div v-if="incident.crop_image" class="img-frame" style="max-width: 420px; margin-top: 12px">
-            <img :src="incident.crop_image" alt="Область светофора" />
-            <div class="img-caption">Выделенная область светофора</div>
+          <div v-if="incident.ref_crop_image || incident.crop_image" class="incident-crops">
+            <figure class="img-frame">
+              <img v-if="incident.ref_crop_image" :src="incident.ref_crop_image" alt="Фрагмент эталонного кадра" />
+              <div v-else class="empty-state">Фрагмент недоступен</div>
+              <figcaption class="img-caption">Эталон</figcaption>
+            </figure>
+            <figure class="img-frame">
+              <img v-if="incident.crop_image" :src="incident.crop_image" alt="Фрагмент текущего кадра" />
+              <div v-else class="empty-state">Фрагмент недоступен</div>
+              <figcaption class="img-caption">Сейчас</figcaption>
+            </figure>
           </div>
 
           <div v-if="incident.analysis_id" style="margin-top: 14px">
@@ -155,3 +163,27 @@ async function setStatus(status) { await update({ status }) }
   </div>
   <div v-else class="empty-state"><span class="spinner"></span></div>
 </template>
+
+<style scoped>
+.incident-crops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 448px;
+  margin-top: 12px;
+}
+
+.incident-crops figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.incident-crops img {
+  min-height: 0;
+  height: clamp(90px, 14vw, 200px);
+  object-fit: contain;
+  image-rendering: auto;
+}
+</style>
