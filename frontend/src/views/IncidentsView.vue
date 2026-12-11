@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../lib/api'
 import { formatDateTime, INCIDENT_STATUSES } from '../lib/format'
@@ -8,27 +8,26 @@ import StatusBadge from '../components/StatusBadge.vue'
 const route = useRoute()
 const router = useRouter()
 const incidents = ref([])
-const cameras = ref([])
 const loading = ref(true)
 
-const statusFilter = ref(route.query.status || '')
+const onlyNew = route.query.status === 'new'
+const day = typeof route.query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.day) ? route.query.day : ''
+const dayLabel = day.split('-').reverse().join('.')
 const STATUS_KIND = {
   new: 'info', review: 'warning', in_work: 'info',
   confirmed: 'success', rejected: 'muted', closed: 'muted',
 }
 
 onMounted(async () => {
-  cameras.value = await api.get('/api/cameras').catch(() => [])
-  await load()
+  try {
+    const params = new URLSearchParams()
+    if (onlyNew) params.set('status', 'new')
+    if (day) params.set('day', day)
+    incidents.value = await api.get('/api/incidents' + (params.size ? '?' + params : ''))
+  } finally {
+    loading.value = false
+  }
 })
-
-async function load() {
-  loading.value = true
-  const params = new URLSearchParams()
-  if (statusFilter.value) params.set('status', statusFilter.value)
-  incidents.value = await api.get('/api/incidents?' + params.toString())
-  loading.value = false
-}
 
 function openIncident(incident) {
   router.push(`/incidents/${incident.id}`)
@@ -38,19 +37,15 @@ function openIncident(incident) {
 <template>
   <div class="card">
     <div class="card-title">
-      <i class="bi bi-funnel"></i>
-      <select v-model="statusFilter" @change="load" style="width: auto">
-        <option value="">Все статусы</option>
-        <option v-for="(title, key) in INCIDENT_STATUSES" :key="key" :value="key">{{ title }}</option>
-      </select>
-      <span style="flex: 1"></span>
-      <span class="badge muted">{{ incidents.length }} записей</span>
+      <i class="bi bi-journal-text" aria-hidden="true"></i>
+      <span>{{ day ? 'Происшествия за ' + dayLabel : onlyNew ? 'Новые происшествия' : 'Все происшествия' }}</span>
+      <span v-if="!loading" class="badge muted" style="margin-left: auto">{{ incidents.length }} записей</span>
     </div>
 
     <div v-if="loading" class="empty-state"><span class="spinner"></span></div>
     <div v-else-if="!incidents.length" class="empty-state">
       <i class="bi bi-inbox"></i>
-      Происшествий с выбранным фильтром нет
+      {{ day ? 'За этот день происшествий нет' : onlyNew ? 'Новых происшествий пока нет' : 'Происшествий пока нет' }}
     </div>
 
     <div v-else class="table-wrap">

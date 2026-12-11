@@ -1,5 +1,7 @@
 """Сводка для приветственной страницы."""
-from fastapi import APIRouter
+from datetime import date
+
+from fastapi import APIRouter, HTTPException
 
 from .. import db
 from ..db import storage_url
@@ -50,6 +52,24 @@ def overview() -> dict:
         "analyses": analyses,
         "recent_incidents": [dict(row) for row in recent],
         "last_light": dict(last_light) if last_light else None,
+    }
+
+
+@api.get("/overview/day")
+def daily_overview(day: date) -> dict:
+    if day > date.today():
+        raise HTTPException(422, "Можно выбрать только сегодняшний или прошедший день")
+    bounds = db.day_bounds(day)
+    return {
+        "day": day.isoformat(),
+        "incidents": db.query_one(
+            "SELECT COUNT(*) c FROM incidents WHERE created_at>=? AND created_at<?",
+            bounds,
+        )["c"],
+        "analyses": db.query_one(
+            "SELECT COUNT(*) c FROM analyses WHERE created_at>=? AND created_at<?",
+            bounds,
+        )["c"],
     }
 
 
