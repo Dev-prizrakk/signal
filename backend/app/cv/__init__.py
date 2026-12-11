@@ -7,8 +7,10 @@ import numpy as np
 from .alignment import Alignment, FAILURE, align, background_mask
 from .config import PairConfig
 from .detection import detect_frames, moving_boxes, recover_lights, warp_light
-from .rules import (assess, calm_down, housing_similarity, local_sharpness, residual_structure, fragment, glare_change, iou, local_exposure_change, match, missing, mount_type, phase_mask,
-                    new_lights, profile_evidence, replacement_evidence, same_housing_edges,
+from .rules import (assess, calm_down, door_panel_evidence, foreground_occludes, fragment,
+                    glare_change, housing_similarity, iou, local_exposure_change, local_sharpness,
+                    match, missing, mount_type, new_lights, phase_mask, profile_evidence,
+                    replacement_evidence, residual_structure, same_housing_edges,
                     strong_exposure_change, template_change, unchanged, vegetation_cover)
 
 
@@ -135,6 +137,14 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
             if i in stable and (status != "NOT_FOUND" or other is not None):
                 status, defect, reason = "OK", None, "Корпус совпадает после совмещения кадров"
                 confidence = light.confidence
+            if (status == "OK" and other is not None and not exposure
+                    and metrics["iou"] > .70 and metrics["angle_delta_deg"] < cfg.tilt_warn_deg
+                    and not local_exposure_change(ref_gray, registered_gray, light.box)):
+                panel = door_panel_evidence(light, other, ref_gray, registered_gray, visible)
+                if panel:
+                    status, defect = "WARNING", "door_open"
+                    reason = "Рядом с корпусом появился выступ, возможна открытая дверца"
+                    metrics.update(panel)
             if status in {"ALERT", "WARNING"} and defect in {"removed", "broken"}:
                 cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture)
                 if cover >= cfg.vegetation_fraction:
@@ -162,6 +172,10 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                     ambiguous |= containment > .78 and metrics["angle_delta_deg"] < cfg.tilt_alert_deg
                 if ambiguous:
                     status, reason = "WARNING", "Фаза сигнала изменилась, изменение корпуса не подтверждено"
+            if (status == "ALERT" and defect == "removed"
+                    and foreground_occludes(ref_img, result.cur_aligned, light.box, visible)):
+                status, defect, reason = "NOT_FOUND", None, "Место светофора перекрыто новым объектом"
+                confidence = 0.
             if status in {"ALERT", "WARNING"}:
                 similarity, _ = housing_similarity(ref_img, result.cur_aligned, light.box)
                 reliability = min(light.confidence, other.confidence) if other else light.confidence
