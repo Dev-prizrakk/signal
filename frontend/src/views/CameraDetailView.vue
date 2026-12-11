@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../lib/api'
-import { formatDateTime } from '../lib/format'
+import { formatAnalysisStatus, formatDateTime } from '../lib/format'
 import JobProgress from '../components/JobProgress.vue'
 
 const route = useRoute()
@@ -43,7 +43,6 @@ async function loadCamera() {
   camera.value = await api.get(`/api/cameras/${route.params.id}`)
 }
 
-const STATUS_TITLE = { done: 'Успешно', error: 'Ошибка', processing: 'Выполняется', pending: 'Ожидает' }
 </script>
 
 <template>
@@ -92,7 +91,7 @@ const STATUS_TITLE = { done: 'Успешно', error: 'Ошибка', processing
                   <td>{{ analysis.alerts }}</td>
                   <td>{{ analysis.warnings }}</td>
                   <td><span class="badge" :class="{ success: analysis.status === 'done', danger: analysis.status === 'error' }"
-                       >{{ STATUS_TITLE[analysis.status] || analysis.status }}</span></td>
+                       >{{ formatAnalysisStatus(analysis.status) }}</span></td>
                 </tr>
               </tbody>
             </table>

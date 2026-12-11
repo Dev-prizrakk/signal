@@ -51,3 +51,14 @@ export function kindTitle(kind) {
 export function mountTitle(mount) {
   return { pole: 'Столб', hanging: 'Подвесной', unknown: 'Не определено' }[mount] || mount || '—'
 }
+
+const ANALYSIS_STATUS_TITLES = {
+  done: 'Готово',
+  processing: 'Обрабатывается',
+  pending: 'В очереди',
+  error: 'Ошибка',
+}
+
+export function formatAnalysisStatus(status) {
+  return ANALYSIS_STATUS_TITLES[status] || '—'
+}

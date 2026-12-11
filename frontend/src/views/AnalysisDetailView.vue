@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../lib/api'
-import { formatDateTime } from '../lib/format'
+import { formatAnalysisStatus, formatDateTime } from '../lib/format'
 import LightsTable from '../components/LightsTable.vue'
 
 const route = useRoute()
@@ -28,7 +28,7 @@ const metricsList = (metrics) => metrics ? Object.entries(metrics).slice(0, 8) :
         <h2 style="margin: 0; font-size: 17px; flex: 1">
           Проверка #{{ analysis.id }}
         </h2>
-        <span class="badge" :class="STATUS_KIND[analysis.status] || 'muted'">{{ analysis.status }}</span>
+        <span class="badge" :class="STATUS_KIND[analysis.status] || 'muted'">{{ formatAnalysisStatus(analysis.status) }}</span>
       </div>
       <p style="font-size: 13px; color: var(--muted); margin: 8px 0 0">
         {{ formatDateTime(analysis.created_at) }} ·
@@ -62,11 +62,10 @@ const metricsList = (metrics) => metrics ? Object.entries(metrics).slice(0, 8) :
           <img v-else :src="analysis.annotated_url" alt="Кадр с рамками детекции" />
           <div class="img-caption">
             <template v-if="analysis.annotated_ref_url">
-              Эталонный кадр — исходные детекции нейросети: номер, тип светофора
-              и уверенность обнаружения на этом кадре.
+              Эталонный кадр — пронумерованные светофоры, обнаруженные нейросетью.
             </template>
             <template v-else>
-              Кадр — детекции нейросети: номер, тип светофора и уверенность.
+              Кадр с пронумерованными светофорами.
             </template>
           </div>
         </div>

@@ -1,4 +1,6 @@
 """Журнал происшествий: список, карточка, статусы, комментарии."""
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
@@ -11,7 +13,15 @@ api = APIRouter(prefix="/api/incidents")
 
 def _row_to_dict(row) -> dict:
     data = dict(row)
-    for key in ("ref_image", "cur_image", "crop_image"):
+    crop = data.get("crop_image")
+    if not data.get("ref_crop_image") and crop:
+        if crop.endswith("-ref.jpg"):
+            data["ref_crop_image"], data["crop_image"] = crop, None
+        elif crop.endswith("-cur.jpg"):
+            ref_crop = Path(crop.removesuffix("-cur.jpg") + "-ref.jpg")
+            if ref_crop.is_file():
+                data["ref_crop_image"] = str(ref_crop)
+    for key in ("ref_image", "cur_image", "ref_crop_image", "crop_image"):
         data[key] = storage_url(data.get(key))
     data["status_title"] = STATUS_TITLES.get(data["status"], data["status"])
     return data

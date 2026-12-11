@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     ref_image TEXT,
     cur_image TEXT,
     crop_image TEXT,
+    ref_crop_image TEXT,
     demo INTEGER NOT NULL DEFAULT 0
 );
 
@@ -154,6 +155,7 @@ MIGRATIONS = [
     "ALTER TABLE analyses ADD COLUMN annotated_ref_path TEXT",
     "ALTER TABLE analysis_lights ADD COLUMN ref_confidence REAL",
     "ALTER TABLE analysis_lights ADD COLUMN cur_confidence REAL",
+    "ALTER TABLE incidents ADD COLUMN ref_crop_image TEXT",
 ]
 
 

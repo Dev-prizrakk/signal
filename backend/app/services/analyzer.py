@@ -7,10 +7,12 @@
 """
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 from .. import db
 from ..settings import PAIRS_DIR
@@ -86,76 +88,79 @@ def overlay_caption(light: dict) -> tuple[str, tuple[int, int, int]]:
     return status or "—", OVERLAY_COLORS.get(status, (148, 163, 184))
 
 
-def annotate_ref(image: np.ndarray, lights: list[dict]) -> np.ndarray:
-    """Разметка эталонного кадра: исходные детекции движка с номерами.
+OVERLAY_SHORT_STATUS = {
+    "OK": "Норма",
+    "WARNING": "Проверка",
+    "ALERT": "Тревога",
+    "NOT_FOUND": "Не виден",
+    "DETECTED": "Найден",
+}
 
-    Показывает, как нейросеть видит эталон: рамка, тип светофора
-    и уверенность обнаружения на этом кадре.
-    """
-    canvas = image.copy()
-    height, width = canvas.shape[:2]
-    scale = max(0.45, min(0.8, width / 1600.))
-    thickness = max(1, round(scale * 3))
-    color = (246, 130, 59)  # синий акцент
+
+@lru_cache(maxsize=8)
+def _overlay_font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(
+        str(Path(__file__).resolve().parents[2] / "fonts" / "DejaVuSans-Bold.ttf"), size)
+
+
+def _annotate_frame(image: np.ndarray, lights: list[dict], *, reference: bool) -> np.ndarray:
+    canvas = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(canvas)
+    width, height = canvas.size
+    font = _overlay_font(max(16, min(44, round(width * .021))))
+    thickness = max(2, round(width / 650))
+    labels = []
     for light in lights:
-        box = light.get("ref_box")
+        box = light.get("ref_box") if reference else light.get("cur_box") or light.get("ref_box")
         if not box:
             continue
-        kind = {"car": "транспортный", "pedestrian": "пешеходный"}.get(light.get("kind"), "")
-        caption = f"{light['number']} {kind}"
-        if light.get("ref_confidence") is not None:
-            caption += f" {light['ref_confidence']:.2f}"
         x, y, w, h = box
-        x, y = max(0, x), max(0, y)
-        w, h = min(w, width - x), min(h, height - y)
-        if w <= 0 or h <= 0:
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(width - 1, x + w), min(height - 1, y + h)
+        if x1 >= x2 or y1 >= y2:
             continue
-        cv2.rectangle(canvas, (x, y), (x + w, y + h), color, thickness)
-        (tw, th), _ = cv2.getTextSize(caption, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
-        top = y - th - 8
-        if top < 0:
-            top = 0
-        cv2.rectangle(canvas, (x, top), (x + tw + 8, top + th + 8), color, -1)
-        cv2.putText(canvas, caption, (x + 4, top + th + 3), cv2.FONT_HERSHEY_SIMPLEX,
-                    scale, (11, 17, 32), 1, cv2.LINE_AA)
-    return canvas
+        status = light.get("status")
+        if reference:
+            bgr = (246, 130, 59)
+            label = "Эталон"
+        else:
+            _, bgr = overlay_caption(light)
+            label = OVERLAY_SHORT_STATUS.get(status, "Статус")
+        color = bgr[::-1]
+        stroke = thickness if reference or light.get("cur_box") else max(1, thickness // 2)
+        draw.rectangle((x1, y1, x2, y2), outline=color, width=stroke)
+        text = f"{light['number']} {label}"
+        left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+        pad = max(3, font.size // 6)
+        label_width, label_height = right - left + 2 * pad, bottom - top + 2 * pad
+        label_x = max(0, min(x1, width - label_width - 1))
+        above = max(0, y1 - label_height - 1)
+        below = min(max(0, height - label_height - 1), y2 + 1)
+        candidates = [
+            (label_x, above if y1 >= label_height else below),
+            (label_x, below),
+            (max(0, x1 - label_width - 3), above),
+            (label_x, max(0, above - label_height - 3)),
+        ]
+        for label_x, label_y in candidates:
+            bounds = (label_x, label_y, label_x + label_width, label_y + label_height)
+            if all(bounds[2] < left_edge or bounds[0] > right_edge
+                   or bounds[3] < top_edge or bounds[1] > bottom_edge
+                   for left_edge, top_edge, right_edge, bottom_edge in labels):
+                break
+        labels.append(bounds)
+        draw.rounded_rectangle(
+            bounds, radius=pad, fill=(11, 17, 32), outline=color, width=stroke)
+        draw.text((label_x + pad - left, label_y + pad - top), text, font=font, fill="white")
+    return cv2.cvtColor(np.asarray(canvas), cv2.COLOR_RGB2BGR)
+
+
+def annotate_ref(image: np.ndarray, lights: list[dict]) -> np.ndarray:
+    return _annotate_frame(image, lights, reference=True)
 
 
 def annotate(image: np.ndarray, lights: list[dict]) -> np.ndarray:
-    """Разметка кадра: рамка светофора и подпись его состояния.
-
-    Для светофоров, пропавших с текущего кадра, рамка рисуется по
-    эталонному положению (последнее известное место).
-    """
-    canvas = image.copy()
-    height, width = canvas.shape[:2]
-    scale = max(0.45, min(0.8, width / 1600.))
-    thickness = max(1, round(scale * 3))
-    for light in lights:
-        box = light.get("cur_box") or light.get("ref_box")
-        if not box:
-            continue
-        caption, color = overlay_caption(light)
-        caption = f"{light['number']} · {caption}"
-        if light.get("cur_confidence") is not None and light.get("cur_box"):
-            caption += f" {light['cur_confidence']:.2f}"
-        x, y, w, h = box
-        x, y = max(0, x), max(0, y)
-        w, h = min(w, width - x), min(h, height - y)
-        if w <= 0 or h <= 0:
-            continue
-        lost = light.get("cur_box") is None
-        cv2.rectangle(canvas, (x, y), (x + w, y + h), color, max(1, thickness // 2) if lost else thickness)
-        (tw, th), _ = cv2.getTextSize(caption, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
-        top = y - th - 8
-        if top < 0:
-            top = 0
-        cv2.rectangle(canvas, (x, top), (x + tw + 8, top + th + 8), color, -1)
-        cv2.putText(canvas, caption, (x + 4, top + th + 3), cv2.FONT_HERSHEY_SIMPLEX,
-                    scale, (11, 17, 32), 1, cv2.LINE_AA)
-    return canvas
-
-OPEN_STATUSES = ("new", "review", "in_work")
+    return _annotate_frame(image, lights, reference=False)
 
 
 def incident_title(defect: str | None, status: str, reason: str) -> str:
@@ -235,17 +240,30 @@ def _save_pair_images(analysis_id: int, ref: np.ndarray, cur: np.ndarray,
     }
 
 
-def _save_crops(analysis_id: int, ref: np.ndarray, cur: np.ndarray | None,
+def _save_crop(path: Path, image: np.ndarray, box: list[int]) -> str | None:
+    x, y, w, h = box
+    height, width = image.shape[:2]
+    pad = max(8, round(max(w, h) * .45))
+    x1, y1 = max(0, x - pad), max(0, y - pad)
+    x2, y2 = min(width, x + w + pad), min(height, y + h + pad)
+    if x1 >= x2 or y1 >= y2:
+        return None
+    _write_image(path, image[y1:y2, x1:x2])
+    return str(path)
+
+
+def _save_crops(analysis_id: int, ref: np.ndarray | None, cur: np.ndarray | None,
                 light: dict) -> None:
     folder = PAIRS_DIR / str(analysis_id) / "crops"
-    if light.get("ref_box"):
-        x, y, w, h = light["ref_box"]
-        _write_image(folder / f"light-{light['id']}-ref.jpg", ref[y:y+h, x:x+w])
-        light["ref_crop_path"] = str(folder / f"light-{light['id']}-ref.jpg")
+    if ref is not None and light.get("ref_box"):
+        light["ref_crop_path"] = _save_crop(
+            folder / f"light-{light['id']}-ref.jpg", ref, light["ref_box"])
     if cur is not None and light.get("cur_box"):
-        x, y, w, h = light["cur_box"]
-        _write_image(folder / f"light-{light['id']}-cur.jpg", cur[y:y+h, x:x+w])
-        light["crop_path"] = str(folder / f"light-{light['id']}-cur.jpg")
+        light["crop_path"] = _save_crop(
+            folder / f"light-{light['id']}-cur.jpg", cur, light["cur_box"])
+    elif cur is not None and light.get("ref_box") and light.get("defect") == "removed":
+        light["incident_cur_crop_path"] = _save_crop(
+            folder / f"light-{light['id']}-cur.jpg", cur, light["ref_box"])
 
 
 def _insert_analysis_lights(analysis_id: int, lights: list[dict]) -> None:
@@ -317,14 +335,17 @@ def _create_incidents(analysis_id: int, camera_id: int | None, lights: list[dict
         severity = "alert" if status == "ALERT" else "warning"
         light_id = light.get("light_id")
 
+        current_crop = light.get("crop_path") or light.get("incident_cur_crop_path")
+        reference_crop = light.get("ref_crop_path")
         open_row = db.query_one(
             "SELECT id FROM incidents WHERE light_id IS ? AND camera_id IS ? "
             "AND type=? AND status IN ('new','review','in_work') ORDER BY id DESC",
             (light_id, camera_id, title))
         if open_row:
             db.execute(
-                "UPDATE incidents SET updated_at=?, cur_image=?, crop_image=? WHERE id=?",
-                (created_at, cur_path, light.get("crop_path"), open_row["id"]))
+                "UPDATE incidents SET updated_at=?, ref_image=?, cur_image=?, "
+                "ref_crop_image=?, crop_image=? WHERE id=?",
+                (created_at, ref_path, cur_path, reference_crop, current_crop, open_row["id"]))
             db.execute(
                 "INSERT INTO incident_events(incident_id, at, actor, kind, text) "
                 "VALUES(?,?,?,?,?)",
@@ -335,14 +356,14 @@ def _create_incidents(analysis_id: int, camera_id: int | None, lights: list[dict
         incident_id = db.execute(
             "INSERT INTO incidents(created_at, updated_at, analysis_id, camera_id, "
             "light_id, type, title, description, severity, status, reporter, "
-            "ref_image, cur_image, crop_image, demo) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "ref_image, cur_image, ref_crop_image, crop_image, demo) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (created_at, created_at, analysis_id, camera_id, light_id,
              title, title, f"{reason}. Уверенность обнаружения: "
              f"{(light.get('confidence') or 0):.2f}. Автоматическое предположение "
              "требует проверки оператором.",
              severity, "new", "Система", ref_path, cur_path,
-             light.get("crop_path") or light.get("ref_crop_path"), int(demo)))
+             reference_crop, current_crop, int(demo)))
         db.execute(
             "INSERT INTO incident_events(incident_id, at, actor, kind, new_value, text) "
             "VALUES(?,?,?,?,?,?)",
@@ -372,7 +393,7 @@ def process_pair(ref: np.ndarray, cur: np.ndarray, *, source: str, source_name: 
             entry["kind"] = light.get("kind")
             entry["mount"] = light.get("mount")
             entry["metrics"] = light.get("metrics") or {}
-            _save_crops(analysis_id, ref, cur, entry)
+            _save_crops(analysis_id, ref, aligned, entry)
             if entry["status"] == "ALERT":
                 alerts += 1
             elif entry["status"] == "WARNING":
@@ -389,18 +410,15 @@ def process_pair(ref: np.ndarray, cur: np.ndarray, *, source: str, source_name: 
                 "reason": "Обнаружен светофор, отсутствующий на эталонном кадре",
                 "confidence": 0., "metrics": {},
             }
-            _save_crops(analysis_id, ref, cur, entry)
+            _save_crops(analysis_id, ref, aligned, entry)
             warnings += 1
             lights.append(entry)
-
-        annotated_path = str(PAIRS_DIR / str(analysis_id) / "annotated.jpg")
-        _write_image(Path(annotated_path), annotate(cur, lights))
 
         if camera_id is not None:
             _update_catalog(analysis_id, camera_id, lights, created_at)
         _insert_analysis_lights(analysis_id, lights)
         annotated_path = str(PAIRS_DIR / str(analysis_id) / "annotated.jpg")
-        _write_image(Path(annotated_path), annotate(cur, lights))
+        _write_image(Path(annotated_path), annotate(aligned, lights))
         annotated_ref_path = str(PAIRS_DIR / str(analysis_id) / "annotated_ref.jpg")
         _write_image(Path(annotated_ref_path), annotate_ref(ref, lights))
         _create_incidents(analysis_id, camera_id, lights, demo, created_at,

@@ -174,7 +174,7 @@ function runDemo(demo) {
         <img v-if="resultAnalysis.annotated_ref_url" :src="resultAnalysis.annotated_ref_url"
              alt="Эталон с рамками детекции" />
         <img v-else :src="resultAnalysis.annotated_url" alt="Кадр с разметкой" />
-        <div class="img-caption">Как система видит эталон: детекции с уверенностью</div>
+        <div class="img-caption">Эталон с пронумерованными светофорами</div>
       </div>
       <div class="img-frame" v-if="resultAnalysis.annotated_ref_url">
         <img :src="resultAnalysis.annotated_url" alt="Текущий кадр с разметкой" />
