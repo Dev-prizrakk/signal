@@ -1,0 +1,26 @@
+# Виртуальное окружение Python
+.venv/
+
+# Исходные материалы хакатона: веса модели (125 МБ) и видео (до 860 МБ)
+# превышают лимит GitHub в 100 МБ на файл. Кладутся вручную,
+# см. README_PROJECT.md и TECHNICAL_GUIDE.md.
+task-source/
+
+# Рабочие данные приложения: база, загруженные и сгенерированные кадры
+storage/
+
+# Веса yolo11n.pt — скачиваются при установке (см. README_PROJECT.md)
+backend/weights/*.pt
+
+# Кэши и временные файлы Python
+__pycache__/
+*.pyc
+.cache/
+
+# Зависимости frontend (ставятся через bun/npm)
+frontend/node_modules/
+
+# Служебное
+.DS_Store
+*.log
+nohup.out
