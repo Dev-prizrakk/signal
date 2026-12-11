@@ -7,7 +7,7 @@ from backend.app import cv
 from backend.app.cv.detection import Detection
 
 
-class ParallaxMatchingTests(unittest.TestCase):
+class RelocationTests(unittest.TestCase):
     def test_displaced_housing_requires_matching_appearance(self):
         rng = np.random.default_rng(42)
         background = rng.integers(60, 200, (300, 400, 3), dtype=np.uint8)
@@ -20,7 +20,7 @@ class ParallaxMatchingTests(unittest.TestCase):
         cur_light = Detection((205, 145, 16, 36), mask, "car", .95)
 
         for same, expected in (
-            (True, [("OK", None)]),
+            (True, [("ALERT", "tilt")]),
             (False, [("ALERT", "removed"), ("WARNING", "added")]),
         ):
             with self.subTest(same=same):
@@ -33,3 +33,6 @@ class ParallaxMatchingTests(unittest.TestCase):
                 ):
                     result = cv.analyze_pair(reference, current)
                 self.assertEqual([(light.status, light.defect) for light in result.lights], expected)
+                if same:
+                    self.assertEqual(result.lights[0].reason, "Светофор перенесён на новое место")
+                    self.assertEqual(result.lights[0].cur_box, list(cur_light.box))

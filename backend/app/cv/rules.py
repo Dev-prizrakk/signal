@@ -33,8 +33,8 @@ def match(ref, cur, cfg):
     return {i: int(j) for i, j in enumerate(assignments) if j >= 0}
 
 
-def match_parallax(ref, cur, matches, stable, ref_image, cur_image, cfg):
-    """Recover unambiguous housing matches beyond the normal position gate."""
+def match_relocated(ref, cur, matches, stable, ref_image, cur_image, cfg):
+    """Identify a unique relocated housing after ordinary matching leaves both boxes unused."""
     used = set(matches.values())
     candidates = []
     for i, a in enumerate(ref):
@@ -414,7 +414,7 @@ def template_change(light, ref_gray, cur_gray, cfg, excluded=None):
     return defect, min(1., best) if defect else 0.
 
 
-def assess(ref, cur, ref_image, cur_image, mount, cfg, *, parallax=False):
+def assess(ref, cur, ref_image, cur_image, mount, cfg):
     a_angle, aw, ah, a_long, aa = _shape(ref)
     b_angle, bw, bh, b_long, ba = _shape(cur)
     angle = abs((b_angle - a_angle + 90) % 180 - 90)
@@ -426,8 +426,6 @@ def assess(ref, cur, ref_image, cur_image, mount, cfg, *, parallax=False):
     metrics = dict(angle_delta_deg=angle, width_ratio=width, height_ratio=height,
                    aspect_ratio=(bw / bh) / (aw / ah), area_ratio=area, shift_px=shift,
                    iou=overlap, appearance_sim=sim, side_change=changed_side-quiet_side)
-    if parallax:
-        shift = 0.
     centered = shift < max(cfg.shift_min_px * 1.5, max(aw, ah) * cfg.shift_alert_ratio)
     similar_axis = angle <= cfg.rotation_axis_deg
     strongly_narrower = width <= cfg.rotation_alert_ratio and b_long >= 1.4 and abs(b_angle % 180 - 90) > 60
