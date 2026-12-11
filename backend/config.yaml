@@ -42,7 +42,7 @@ pairs:
   unchanged_error: 0.25
   phase_unchanged_error: 0.42
   housing_edge_similarity: 0.79
-  exposure_delta: 42
+  exposure_delta: 30
   glare_fraction: 0.13
   fragment_keep_error: 13
   fragment_loss_error: 23

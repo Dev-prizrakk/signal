@@ -73,7 +73,7 @@ def overlay_caption(light: dict) -> tuple[str, tuple[int, int, int]]:
             return "Не виден: перекрыт транспортом", OVERLAY_COLORS[status]
         if "пределах" in reason:
             return "Не виден: вне кадра", OVERLAY_COLORS[status]
-        if "тёмная" in reason or "контраст" in reason:
+        if "тёмная" in reason or "контраст" in reason or "Изображение искажено" in reason:
             return "Не виден: плохое изображение", OVERLAY_COLORS[status]
         return "Не виден", OVERLAY_COLORS[status]
     if defect in DEFECT_CAPTIONS:

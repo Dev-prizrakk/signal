@@ -7,7 +7,7 @@ import numpy as np
 from .alignment import Alignment, FAILURE, align, background_mask
 from .config import PairConfig
 from .detection import detect_frames, moving_boxes, recover_lights, warp_light
-from .rules import (assess, fragment, glare_change, iou, local_exposure_change, match, missing, mount_type, phase_mask,
+from .rules import (assess, calm_down, housing_similarity, local_sharpness, residual_structure, fragment, glare_change, iou, local_exposure_change, match, missing, mount_type, phase_mask,
                     new_lights, profile_evidence, replacement_evidence, same_housing_edges,
                     strong_exposure_change, template_change, unchanged, vegetation_cover)
 
@@ -162,6 +162,23 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                     ambiguous |= containment > .78 and metrics["angle_delta_deg"] < cfg.tilt_alert_deg
                 if ambiguous:
                     status, reason = "WARNING", "Фаза сигнала изменилась, изменение корпуса не подтверждено"
+            if status in {"ALERT", "WARNING"}:
+                similarity, _ = housing_similarity(ref_img, result.cur_aligned, light.box)
+                reliability = min(light.confidence, other.confidence) if other else light.confidence
+                residual = (residual_structure(ref_gray, registered_gray, light.box)
+                            if status == "ALERT" and defect == "removed" else 0.)
+                blurred = (residual >= cfg.residual_max
+                           and local_sharpness(ref_gray, registered_gray, light.box) < cfg.blur_ratio)
+                status, defect, reason = calm_down(status, defect, reason, exposure=exposure,
+                                                   phase_changed=phase_changed, confidence=reliability,
+                                                   similarity=similarity, cfg=cfg, residual=residual,
+                                                   blurred=blurred)
+                metrics = {**metrics, "housing_similarity": similarity}
+                if status in {"OK", "NOT_FOUND"}:
+                    confidence = 0. if status == "NOT_FOUND" else light.confidence
+                    if status == "NOT_FOUND":
+                        other = None
+                        cur_confidence = None
             result.lights.append(LightResult(i+1, light.kind, mount, list(light.box),
                                              list(other.box) if other else None, status, defect,
                                              reason, confidence, metrics,
