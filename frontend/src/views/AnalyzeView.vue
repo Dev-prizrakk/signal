@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, pollJob } from '../lib/api'
 import JobProgress from '../components/JobProgress.vue'
+import ImageCompare from '../components/ImageCompare.vue'
 
 const router = useRouter()
 const demos = ref([])
@@ -10,6 +11,7 @@ const job = ref(null)
 const jobTitle = ref('')
 const jobError = ref(null)
 const resultAnalysis = ref(null)
+const afterMode = ref('cur')
 
 const imageFile = ref(null)
 const refFile = ref(null)
@@ -27,7 +29,17 @@ function reset() {
   job.value = null
   jobError.value = null
   resultAnalysis.value = null
+  afterMode.value = 'cur'
 }
+
+// С чем сравнивать эталон в шторке: сырой текущий кадр или совмещённый с эталоном.
+const compareAfter = computed(() => {
+  if (!resultAnalysis.value) return null
+  if (afterMode.value === 'aligned' && resultAnalysis.value.aligned_url) return resultAnalysis.value.aligned_url
+  return resultAnalysis.value.cur_url
+})
+const compareAfterTitle = computed(() =>
+  afterMode.value === 'aligned' && resultAnalysis.value?.aligned_url ? 'Совмещённый кадр' : 'Текущий кадр')
 
 async function runJob(promise, title) {
   reset()
@@ -180,6 +192,21 @@ function runDemo(demo) {
         <img :src="resultAnalysis.annotated_url" alt="Текущий кадр с разметкой" />
         <div class="img-caption">Как система видит текущий кадр: оценка состояния</div>
       </div>
+    </div>
+    <div v-if="resultAnalysis.ref_url && resultAnalysis.cur_url" style="margin-top: 12px">
+      <div v-if="resultAnalysis.aligned_url" class="row" style="margin-bottom: 8px">
+        <span style="font-size: 12.5px; color: var(--muted)">Сравнивать эталон с:</span>
+        <button class="btn small" :class="{ secondary: afterMode !== 'cur' }"
+                @click="afterMode = 'cur'">текущим кадром</button>
+        <button class="btn small" :class="{ secondary: afterMode !== 'aligned' }"
+                @click="afterMode = 'aligned'">совмещённым кадром</button>
+      </div>
+      <ImageCompare :before="resultAnalysis.ref_url" :after="compareAfter"
+                    before-label="Эталон" :after-label="compareAfterTitle" />
+      <p style="font-size: 12px; color: var(--muted); margin: 7px 0 0">
+        <i class="bi bi-arrows"></i>
+        Потяните шторку (или воспользуйтесь клавишами ← →), чтобы сравнить кадры.
+      </p>
     </div>
     <div v-if="resultAnalysis.aligned_url || resultAnalysis.cur_url" class="compare" style="margin-top: 12px">
       <div class="img-frame">
