@@ -1,4 +1,5 @@
 <script setup>
+import { displayText } from '../lib/displayText'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../lib/api'
 import DayPicker from '../components/DayPicker.vue'
@@ -68,8 +69,8 @@ onMounted(loadOverview)
       <div class="hero-copy">
         <p class="eyebrow">Сигнал · Панель диспетчера</p>
         <h1>Мониторинг светофоров на городских дорогах</h1>
-        <p class="intro">Проверяйте кадры с камер, сравнивайте состояние светофоров с эталоном и отслеживайте происшествия в одном месте.</p>
-        <router-link to="/analyze" class="btn hero-action">Запустить анализ</router-link>
+        <p class="intro">Проверяйте кадры с камер, сравнивайте текущее состояние светофоров с рабочим и отслеживайте происшествия в одном месте.</p>
+        <router-link :to="{ name: 'current-state' }" class="btn hero-action">Запустить анализ</router-link>
       </div>
       <svg class="signal-art" viewBox="0 0 530 430" fill="none" aria-hidden="true">
         <defs>
@@ -148,7 +149,7 @@ onMounted(loadOverview)
             <router-link :to="`/incidents/${incident.id}`" class="event-row">
               <i class="bi bi-exclamation-circle event-icon" :class="{ alert: incident.severity === 'alert' }" aria-hidden="true"></i>
               <div>
-                <strong>{{ incident.title }}</strong>
+                <strong>{{ displayText(incident.title) }}</strong>
                 <span v-if="incident.demo" class="badge muted">демо</span>
                 <p>{{ incident.camera_title || 'Ручная загрузка' }} · {{ severityTitle(incident.severity) }}</p>
               </div>
@@ -167,8 +168,8 @@ onMounted(loadOverview)
         <div class="scan-mark" aria-hidden="true"><i class="bi bi-stoplights"></i></div>
         <p class="eyebrow">Проверка кадров</p>
         <h2>Новый анализ</h2>
-        <p class="analysis-description">Загрузите изображение, пару кадров или видеозапись. Система отметит возможные отклонения для проверки оператором.</p>
-        <router-link to="/analyze" class="btn analysis-btn"><i class="bi bi-search" aria-hidden="true"></i> Запустить анализ</router-link>
+        <p class="analysis-description">Выберите камеру в каталоге. Система сравнит текущий кадр с рабочим состоянием и отметит возможные отклонения.</p>
+        <router-link :to="{ name: 'current-state' }" class="btn analysis-btn"><i class="bi bi-search" aria-hidden="true"></i> Запустить анализ</router-link>
       </section>
     </div>
     <p class="dispatch-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Результаты анализа помогают найти отклонения, но не заменяют проверку оператором.</p>

@@ -1,4 +1,5 @@
 <script setup>
+import { displayText } from '../lib/displayText'
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../lib/api'
@@ -65,9 +66,9 @@ function openIncident(incident) {
               {{ incident.camera_title || 'Ручная загрузка' }}
               <span v-if="incident.demo" class="badge muted" style="display: inline-flex; margin-left: 4px">демо</span>
             </td>
-            <td style="max-width: 200px">{{ incident.title }}</td>
+            <td style="max-width: 200px">{{ displayText(incident.title) }}</td>
             <td style="max-width: 260px; font-size: 12.5px; color: var(--muted)">
-              {{ incident.description.slice(0, 110) }}…
+              {{ displayText(incident.description).slice(0, 110) }}…
             </td>
             <td>{{ incident.reporter }}</td>
             <td>{{ incident.assignee_name || '—' }}</td>
@@ -78,7 +79,7 @@ function openIncident(incident) {
             <td>
               <div class="row" style="gap: 4px">
                 <img v-if="incident.ref_image" :src="incident.ref_image"
-                     style="height: 34px; border-radius: 4px" alt="эталон" />
+                     style="height: 34px; border-radius: 4px" alt="Рабочее состояние" />
                 <img v-if="incident.cur_image" :src="incident.cur_image"
                      style="height: 34px; border-radius: 4px" alt="текущий" />
               </div>

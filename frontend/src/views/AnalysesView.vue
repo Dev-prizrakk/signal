@@ -1,4 +1,5 @@
 <script setup>
+import { displayText } from '../lib/displayText'
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../lib/api'
@@ -12,7 +13,7 @@ const analyses = ref([])
 const loading = ref(true)
 
 const SOURCE_TITLE = {
-  image: 'Изображение', pair: 'Пара кадров', video: 'Видео',
+  image: 'Изображение', pair: 'Сравнение фото', video: 'Архивная запись',
   camera: 'Камера', catalog: 'Ручной каталог',
 }
 const STATUS_KIND = { done: 'success', error: 'danger', processing: 'info', pending: 'muted' }
@@ -53,7 +54,7 @@ onMounted(async () => {
               <span v-if="analysis.demo" class="badge muted" style="margin-left: 4px">демо</span>
             </td>
             <td style="max-width: 260px; font-size: 12.5px; color: var(--muted)">
-              {{ analysis.source_name || '—' }}
+              {{ displayText(analysis.source_name) || '—' }}
             </td>
             <td>{{ analysis.lights_found }}</td>
             <td>{{ analysis.alerts }}</td>

@@ -1,4 +1,5 @@
 <script setup>
+import { displayText } from '../lib/displayText'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../lib/api'
@@ -58,7 +59,7 @@ async function setStatus(status) { await update({ status }) }
         <div class="card">
           <div class="row" style="margin-bottom: 12px">
             <h2 style="margin: 0; font-size: 18px; flex: 1">
-              Происшествие #{{ incident.id }} · {{ incident.title }}
+              Происшествие #{{ incident.id }} · {{ displayText(incident.title) }}
             </h2>
             <StatusBadge :kind="severity.kind" :title="severity.title" />
             <StatusBadge :kind="STATUS_KIND[incident.status]"
@@ -73,13 +74,13 @@ async function setStatus(status) { await update({ status }) }
               демонстрационные данные
             </span>
           </div>
-          <p style="font-size: 13.5px">{{ incident.description }}</p>
+          <p style="font-size: 13.5px">{{ displayText(incident.description) }}</p>
 
           <div class="compare">
             <div class="img-frame">
-              <img v-if="incident.ref_image" :src="incident.ref_image" alt="Эталонный кадр" />
-              <div v-else class="empty-state">Эталонного кадра нет</div>
-              <div class="img-caption">Состояние до изменения (эталон)</div>
+              <img v-if="incident.ref_image" :src="incident.ref_image" alt="Фото рабочего состояния" />
+              <div v-else class="empty-state">Фото рабочего состояния нет</div>
+              <div class="img-caption">Рабочее состояние</div>
             </div>
             <div class="img-frame">
               <img v-if="incident.cur_image" :src="incident.cur_image" alt="Текущий кадр" />
@@ -89,9 +90,9 @@ async function setStatus(status) { await update({ status }) }
           </div>
           <div v-if="incident.ref_crop_image || incident.crop_image" class="incident-crops">
             <figure class="img-frame">
-              <img v-if="incident.ref_crop_image" :src="incident.ref_crop_image" alt="Фрагмент эталонного кадра" />
+              <img v-if="incident.ref_crop_image" :src="incident.ref_crop_image" alt="Фрагмент рабочего состояния" />
               <div v-else class="empty-state">Фрагмент недоступен</div>
-              <figcaption class="img-caption">Эталон</figcaption>
+              <figcaption class="img-caption">Рабочее состояние</figcaption>
             </figure>
             <figure class="img-frame">
               <img v-if="incident.crop_image" :src="incident.crop_image" alt="Фрагмент текущего кадра" />
@@ -139,7 +140,7 @@ async function setStatus(status) { await update({ status }) }
               <i class="bi bi-archive"></i>Закрыть
             </button>
           </div>
-          <div v-if="error" class="badge danger" style="margin-top: 10px">{{ error }}</div>
+          <div v-if="error" class="badge danger" style="margin-top: 10px">{{ displayText(error) }}</div>
 
           <label class="field" style="margin-top: 18px">Комментарий</label>
           <textarea v-model="comment" rows="3" placeholder="Записать наблюдение по происшествию"></textarea>

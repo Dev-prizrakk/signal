@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db, seed
-from .routers import analyze, cameras, incidents, lights, overview, settings
+from .routers import analyze, cameras, current_state, incidents, lights, overview, settings
 from .services import jobs
 from .settings import ROOT, STORAGE
 
@@ -39,7 +39,7 @@ def create_app() -> FastAPI:
     app.mount("/storage", StaticFiles(directory=STORAGE), name="storage")
 
     for router in (overview.api, incidents.api, cameras.api,
-                   analyze.api, lights.api, settings.api):
+                   analyze.api, current_state.api, lights.api, settings.api):
         app.include_router(router)
 
     @app.get("/api/jobs/{job_id}")

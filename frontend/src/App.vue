@@ -11,7 +11,7 @@ const TITLES = {
   welcome: 'Сигнал',
   incidents: 'Журнал происшествий',
   incident: 'Происшествие',
-  analyze: 'Анализ',
+  'current-state': 'Проверка текущего состояния',
   analyses: 'История проверок',
   analysis: 'Результаты проверки',
   settings: 'Настройки',
@@ -64,7 +64,7 @@ onUnmounted(() => clearInterval(timer))
       <nav id="site-nav" class="site-nav" :class="{ 'is-open': sidebarOpen }" aria-label="Основная навигация" @keydown.esc="closeMenus">
         <router-link v-for="item in NAV" :key="item.to" :to="item.to" @click="closeMenus">{{ item.label }}</router-link>
       </nav>
-      <router-link to="/analyze" class="site-cta" @click="closeMenus">Запустить анализ</router-link>
+      <router-link :to="{ name: 'current-state' }" class="site-cta" @click="closeMenus">Запустить анализ</router-link>
     </header>
 
     <main class="site-main" :class="{ 'site-main-home': route.name === 'welcome' }">
