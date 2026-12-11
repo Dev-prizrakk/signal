@@ -203,6 +203,47 @@ def _appearance(ref_image, cur_image, ref, cur):
     return max(0., 1 - float(error[common].mean()) / 1.7), min(side_left, side_right), max(side_left, side_right)
 
 
+def door_panel_evidence(light, current, ref_gray, cur_gray, visible):
+    """Find a tall, compact change next to the housing, outside both masks."""
+    x, y, w, h = light.box
+    if w < 8 or h < 15:
+        return {}
+
+    margin = max(2, round(h * .12))
+    left, top = max(0, x-w), max(0, y-margin)
+    right = min(ref_gray.shape[1], x+2*w)
+    bottom = min(ref_gray.shape[0], y+h+margin)
+    window = np.s_[top:bottom, left:right]
+    ref_mask = np.zeros(ref_gray[window].shape, np.uint8)
+    ref_mask[y-top:y-top+h, x-left:x-left+w] = light.mask != 0
+    cx, cy, cw, ch = current.box
+    cur_mask = np.zeros_like(ref_mask)
+    x1, y1 = max(cx, left), max(cy, top)
+    x2, y2 = min(cx+cw, right), min(cy+ch, bottom)
+    cur_mask[y1-top:y2-top, x1-left:x2-left] = current.mask[y1-cy:y2-cy, x1-cx:x2-cx] != 0
+
+    gap = max(2, round(w * .15))
+    adjacent = cv2.dilate(ref_mask, np.ones((1, 2*gap+1), np.uint8)) != 0
+    outside = (ref_mask == 0) & (cur_mask == 0) & (visible[window] != 0)
+    changed = (cv2.absdiff(ref_gray[window], cur_gray[window]) >= 28) & outside
+    connected = cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(connected * outside)
+
+    best = {}
+    housing_center = x-left+w/2
+    for index, (_, _, width, height, _) in enumerate(stats[1:], 1):
+        if not (max(3, .18*w) <= width <= 1.05*w and .50*h <= height <= 1.05*h and height > width):
+            continue
+        component = labels == index
+        contact = np.any(component & adjacent, axis=1).sum() / h
+        fill = np.count_nonzero(component & changed) / (width * height)
+        if abs(centers[index, 0] - housing_center) < w/2 or contact < .32 or fill < .60:
+            continue
+        if contact > best.get("door_panel_contact", 0.):
+            best = {"door_panel_contact": float(contact), "door_panel_fill": float(fill)}
+    return best
+
+
 def replacement_evidence(light, ref_gray, cur_gray, cfg):
     similarity, _, _ = _appearance(ref_gray, cur_gray, light, light)
     if similarity >= cfg.replace_warn_sim:
@@ -416,6 +457,52 @@ def missing(light, gray, visible, vehicles, cfg):
     if patch.std() < cfg.low_contrast:
         return "NOT_FOUND", None, "Недостаточный контраст в области светофора"
     return "ALERT", "removed", "Светофор отсутствует в видимой области"
+
+
+def foreground_occludes(ref_bgr, cur_bgr, box, visible):
+    """Look for a connected change covering the light and spilling into its surroundings."""
+    x, y, w, h = box
+    gap = max(4, round(min(w, h) * .08))
+    pad = max(gap + 2, round(min(w, h) * .45))
+    left, top = max(x - pad, 0), max(y - pad, 0)
+    window = np.s_[top:y+h+pad, left:x+w+pad]
+    x, y = x - left, y - top
+    footprint = np.s_[y:y+h, x:x+w]
+
+    difference = cv2.absdiff(ref_bgr[window], cur_bgr[window]).max(axis=2)
+    valid = visible[window] != 0
+    changed = (difference >= 28) & valid
+    # Ignore the few pixels next to the box that can change with alignment or removal.
+    outside = np.ones(changed.shape, dtype=bool)
+    outside[max(y-gap, 0):y+h+gap, max(x-gap, 0):x+w+gap] = False
+    connected = cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, labels = cv2.connectedComponents(connected * valid)
+    inside_pixels = np.bincount(labels[footprint][changed[footprint]], minlength=count)
+    outside_pixels = np.bincount(labels[changed & outside], minlength=count)
+    area = w * h
+    candidates = np.flatnonzero((inside_pixels >= .65 * area) & (outside_pixels >= .08 * area))
+    if not candidates.size:
+        return False
+
+    # A newly introduced edge on the change boundary distinguishes a foreground object
+    # from a smoothly revealed or inpainted background.
+    edge_kernel = np.ones((3, 3), np.uint8)
+    old_edges, new_edges = [
+        cv2.morphologyEx(frame[window], cv2.MORPH_GRADIENT, edge_kernel).max(axis=2).astype(np.int16)
+        for frame in (ref_bgr, cur_bgr)
+    ]
+    novel_edges = (new_edges - old_edges >= 24) & outside & valid
+    boundary_kernel = np.ones((5, 5), np.uint8)
+    shortest_side = min(w, h)
+    for label in candidates:
+        boundary = cv2.morphologyEx((labels == label).astype(np.uint8),
+                                    cv2.MORPH_GRADIENT, boundary_kernel)
+        lines = cv2.HoughLinesP(boundary * novel_edges, 1, np.pi / 180,
+                                threshold=max(6, round(.26 * shortest_side)),
+                                minLineLength=max(8, round(.50 * shortest_side)), maxLineGap=3)
+        if lines is not None:
+            return True
+    return False
 
 
 def vegetation_cover(ref_bgr, cur_bgr, box, min_texture=400.):
