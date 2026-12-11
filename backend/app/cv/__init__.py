@@ -9,7 +9,7 @@ from .config import PairConfig
 from .detection import detect_frames, moving_boxes, recover_lights, warp_light
 from .rules import (assess, calm_down, door_panel_evidence, foreground_occludes, fragment,
                     glare_change, housing_similarity, iou, local_exposure_change, local_sharpness,
-                    match, missing, mount_type, new_lights, phase_mask, profile_evidence,
+                    match, match_parallax, missing, mount_type, new_lights, phase_mask, profile_evidence,
                     replacement_evidence, residual_structure, same_housing_edges,
                     strong_exposure_change, template_change, unchanged, vegetation_cover)
 
@@ -94,6 +94,8 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                 if all(iou(light, candidate) < .35 for light in current):
                     current.append(candidate)
             matches = match(ref, current, cfg)
+        parallax = match_parallax(ref, current, matches, stable, ref_img, result.cur_aligned, cfg)
+        matches.update(parallax)
         matched = set(matches.values())
         result.extra_lights = [list(light.box) for i, light in enumerate(current) if i not in matched]
         for i, (light, mount) in enumerate(zip(ref, mounts)):
@@ -128,10 +130,11 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                                 status = "ALERT"
                             reason = "На месте светофора виден корпус с изменившимся рисунком"
             else:
-                status, defect, reason, metrics = assess(light, other, ref_img, result.cur_aligned, mount, cfg)
+                status, defect, reason, metrics = assess(light, other, ref_img, result.cur_aligned, mount, cfg,
+                                                         parallax=i in parallax)
                 confidence = min(light.confidence, other.confidence)
                 ref_confidence, cur_confidence = light.confidence, other.confidence
-                if (status == "OK" and i not in stable and metrics["appearance_sim"] < .70
+                if (status == "OK" and i not in stable and i not in parallax and metrics["appearance_sim"] < .70
                         and fragment(light, ref_gray, registered_gray, cfg, excluded)):
                     status, defect, reason = "ALERT", "broken", "Часть корпуса сохранилась, остальная часть не видна"
             if i in stable and (status != "NOT_FOUND" or other is not None):

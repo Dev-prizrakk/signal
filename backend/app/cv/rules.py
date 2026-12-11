@@ -33,6 +33,27 @@ def match(ref, cur, cfg):
     return {i: int(j) for i, j in enumerate(assignments) if j >= 0}
 
 
+def match_parallax(ref, cur, matches, stable, ref_image, cur_image, cfg):
+    """Recover unambiguous housing matches beyond the normal position gate."""
+    used = set(matches.values())
+    candidates = []
+    for i, a in enumerate(ref):
+        if i in matches or i in stable or a.confidence < cfg.reliable_confidence:
+            continue
+        for j, b in enumerate(cur):
+            if j in used or a.kind != b.kind or b.confidence < cfg.reliable_confidence:
+                continue
+            if np.linalg.norm(np.subtract(a.center, b.center)) > 2 * max(a.box[2:]):
+                continue
+            if any(min(u, v) < .70 * max(u, v) for u, v in zip(a.box[2:], b.box[2:])):
+                continue
+            similarity, _, _ = _appearance(ref_image, cur_image, a, b, unknown=0.)
+            if similarity >= .75:
+                candidates.append((i, j))
+    return {i: j for i, j in candidates
+            if sum(u == i for u, _ in candidates) == sum(v == j for _, v in candidates) == 1}
+
+
 def crop(frame, box):
     x, y, w, h = box
     return frame[y:y+h, x:x+w]
@@ -168,7 +189,7 @@ def profile_evidence(light, gray, cfg, full_width=False, excluded=None):
     return best
 
 
-def _appearance(ref_image, cur_image, ref, cur):
+def _appearance(ref_image, cur_image, ref, cur, *, unknown=1.):
     def normalized(image, light):
         original = crop(image, light.box)
         patch = cv2.resize(original, (24, 36), interpolation=cv2.INTER_LINEAR)
@@ -187,7 +208,7 @@ def _appearance(ref_image, cur_image, ref, cur):
     b, mask_b, contrast_b = normalized(cur_image, cur)
     common = mask_a & mask_b
     if common.sum() < .30 * min(mask_a.sum(), mask_b.sum()) or not common.any() or min(contrast_a, contrast_b) < 8:
-        return 1., 0., 0.
+        return unknown, 0., 0.
     error = np.abs(a-b)
     interior = cv2.erode(common.astype(np.uint8), np.ones((3, 3), np.uint8)) != 0
     if interior.any():
@@ -393,7 +414,7 @@ def template_change(light, ref_gray, cur_gray, cfg, excluded=None):
     return defect, min(1., best) if defect else 0.
 
 
-def assess(ref, cur, ref_image, cur_image, mount, cfg):
+def assess(ref, cur, ref_image, cur_image, mount, cfg, *, parallax=False):
     a_angle, aw, ah, a_long, aa = _shape(ref)
     b_angle, bw, bh, b_long, ba = _shape(cur)
     angle = abs((b_angle - a_angle + 90) % 180 - 90)
@@ -405,6 +426,8 @@ def assess(ref, cur, ref_image, cur_image, mount, cfg):
     metrics = dict(angle_delta_deg=angle, width_ratio=width, height_ratio=height,
                    aspect_ratio=(bw / bh) / (aw / ah), area_ratio=area, shift_px=shift,
                    iou=overlap, appearance_sim=sim, side_change=changed_side-quiet_side)
+    if parallax:
+        shift = 0.
     centered = shift < max(cfg.shift_min_px * 1.5, max(aw, ah) * cfg.shift_alert_ratio)
     similar_axis = angle <= cfg.rotation_axis_deg
     strongly_narrower = width <= cfg.rotation_alert_ratio and b_long >= 1.4 and abs(b_angle % 180 - 90) > 60
