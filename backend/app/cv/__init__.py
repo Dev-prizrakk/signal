@@ -137,14 +137,6 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
             if i in stable and (status != "NOT_FOUND" or other is not None):
                 status, defect, reason = "OK", None, "Корпус совпадает после совмещения кадров"
                 confidence = light.confidence
-            if (status == "OK" and other is not None and not exposure
-                    and metrics["iou"] > .70 and metrics["angle_delta_deg"] < cfg.tilt_warn_deg
-                    and not local_exposure_change(ref_gray, registered_gray, light.box)):
-                panel = door_panel_evidence(light, other, ref_gray, registered_gray, visible)
-                if panel:
-                    status, defect = "WARNING", "door_open"
-                    reason = "Рядом с корпусом появился выступ, возможна открытая дверца"
-                    metrics.update(panel)
             if status in {"ALERT", "WARNING"} and defect in {"removed", "broken"}:
                 cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture)
                 if cover >= cfg.vegetation_fraction:
@@ -193,6 +185,16 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                     if status == "NOT_FOUND":
                         other = None
                         cur_confidence = None
+            # Housing similarity cannot refute evidence outside the housing.
+            if (status == "OK" and other is not None and not exposure and not phase_changed
+                    and min(light.confidence, other.confidence) >= cfg.reliable_confidence
+                    and metrics["iou"] > .70 and metrics["angle_delta_deg"] < cfg.tilt_warn_deg
+                    and not local_exposure_change(ref_gray, registered_gray, light.box)):
+                panel = door_panel_evidence(light, other, ref_gray, registered_gray, visible)
+                if panel:
+                    status, defect = "WARNING", "door_open"
+                    reason = "Рядом с корпусом появился выступ, возможна открытая дверца"
+                    metrics.update(panel)
             result.lights.append(LightResult(i+1, light.kind, mount, list(light.box),
                                              list(other.box) if other else None, status, defect,
                                              reason, confidence, metrics,
