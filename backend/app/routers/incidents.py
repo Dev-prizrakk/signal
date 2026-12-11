@@ -1,4 +1,5 @@
 """Журнал происшествий: список, карточка, статусы, комментарии."""
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -29,7 +30,7 @@ def _row_to_dict(row) -> dict:
 
 @api.get("")
 def list_incidents(status: str | None = None, camera_id: int | None = None,
-                   type: str | None = None) -> list[dict]:
+                   type: str | None = None, day: date | None = None) -> list[dict]:
     sql = ("SELECT i.*, c.title AS camera_title, c.code AS camera_code, "
            "u.display_name AS assignee_name "
            "FROM incidents i "
@@ -45,6 +46,11 @@ def list_incidents(status: str | None = None, camera_id: int | None = None,
     if type:
         sql += " AND i.type=?"
         params.append(type)
+    if day is not None:
+        if day > date.today():
+            raise HTTPException(422, "Нельзя выбрать будущую дату")
+        sql += " AND i.created_at>=? AND i.created_at<?"
+        params.extend(db.day_bounds(day))
     sql += " ORDER BY i.created_at DESC, i.id DESC"
     return [_row_to_dict(row) for row in db.query(sql, tuple(params))]
 

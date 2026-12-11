@@ -1,4 +1,6 @@
 """Каталог обнаруженных светофоров и история проверок."""
+from datetime import date
+
 from fastapi import APIRouter, HTTPException
 
 from .. import db
@@ -65,11 +67,17 @@ def confirm_light(light_id: int) -> dict:
 
 
 @api.get("/analyses")
-def list_analyses(limit: int = 100) -> list[dict]:
-    rows = db.query(
-        "SELECT a.*, c.title AS camera_title, c.code AS camera_code "
-        "FROM analyses a LEFT JOIN cameras c ON c.id=a.camera_id "
-        "ORDER BY a.id DESC LIMIT ?", (max(1, min(limit, 500)),))
+def list_analyses(limit: int = 100, day: date | None = None) -> list[dict]:
+    sql = ("SELECT a.*, c.title AS camera_title, c.code AS camera_code "
+           "FROM analyses a LEFT JOIN cameras c ON c.id=a.camera_id")
+    params = ()
+    if day is not None:
+        if day > date.today():
+            raise HTTPException(422, "Нельзя выбрать будущую дату")
+        sql += " WHERE a.created_at>=? AND a.created_at<?"
+        params = db.day_bounds(day)
+    rows = db.query(sql + " ORDER BY a.id DESC LIMIT ?",
+                    (*params, max(1, min(limit, 500))))
     return [{**dict(row), "ref_url": storage_url(row["ref_path"]),
              "cur_url": storage_url(row["cur_path"]),
              "aligned_url": storage_url(row["aligned_path"]),

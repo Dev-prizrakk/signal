@@ -5,7 +5,7 @@
 """
 import json
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .settings import DB_PATH, STORAGE
@@ -161,6 +161,11 @@ MIGRATIONS = [
 
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def day_bounds(day: date) -> tuple[str, str]:
+    # created_at timestamps are stored as naive local ISO strings.
+    return day.isoformat(), (day + timedelta(days=1)).isoformat()
 
 
 def connect() -> sqlite3.Connection:

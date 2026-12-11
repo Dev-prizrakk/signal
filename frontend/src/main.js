@@ -1,5 +1,6 @@
 import 'bootstrap-icons/font/bootstrap-icons.css'
 import './styles.css'
+import './site.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'

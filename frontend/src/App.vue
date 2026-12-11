@@ -1,23 +1,17 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, currentUser, setCurrentUser } from './lib/api'
+import { api } from './lib/api'
 
 const route = useRoute()
 const sidebarOpen = ref(false)
-const users = ref([])
-const selectedUser = ref(currentUser())
 const newIncidents = ref(0)
 
 const TITLES = {
   welcome: 'Сигнал',
   incidents: 'Журнал происшествий',
   incident: 'Происшествие',
-  cameras: 'Камеры',
-  camera: 'Просмотр камеры',
   analyze: 'Анализ',
-  lights: 'Светофоры',
-  light: 'Светофор',
   analyses: 'История проверок',
   analysis: 'Результаты проверки',
   settings: 'Настройки',
@@ -25,14 +19,17 @@ const TITLES = {
 const pageTitle = computed(() => TITLES[route.name] || 'Сигнал')
 
 const NAV = [
-  { to: '/', icon: 'bi-house-door', label: 'Главная' },
-  { to: '/incidents', icon: 'bi-journal-text', label: 'Происшествия' },
-  { to: '/cameras', icon: 'bi-camera-video', label: 'Камеры' },
-  { to: '/analyze', icon: 'bi-search', label: 'Анализ' },
-  { to: '/lights', icon: 'bi-traffic-cone', label: 'Светофоры' },
-  { to: '/analyses', icon: 'bi-clock-history', label: 'История проверок' },
-  { to: '/settings', icon: 'bi-gear', label: 'Настройки' },
+  { to: '/', label: 'Главная' },
+  { to: '/incidents', label: 'Происшествия' },
+  { to: '/analyses', label: 'История проверок' },
 ]
+const FOOTER_NAV = [
+  { to: '/settings', label: 'Настройки' },
+]
+
+function closeMenus() {
+  sidebarOpen.value = false
+}
 
 let timer = null
 
@@ -43,13 +40,8 @@ async function refreshCounters() {
   } catch { /* сервер недоступен — молча попробуем позже */ }
 }
 
-function switchUser(login) {
-  setCurrentUser(login)
-  selectedUser.value = login
-}
 
 onMounted(() => {
-  api.get('/api/users').then((list) => { users.value = list }).catch(() => {})
   refreshCounters()
   timer = setInterval(refreshCounters, 30000)
 })
@@ -58,48 +50,40 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <div class="layout">
-    <aside class="sidebar" :class="{ open: sidebarOpen }">
-      <div class="brand">
-        <div class="brand-mark">С</div>
-        <div>
-          <div class="brand-name">Сигнал</div>
-          <div class="brand-sub">мониторинг светофоров</div>
+  <div class="signal-site">
+    <header class="site-header">
+      <router-link to="/" class="site-brand" aria-label="Сигнал, главная">
+        <span class="site-mark"><i class="bi bi-stoplights" aria-hidden="true"></i></span>
+        <span><strong>Сигнал</strong><small>Мониторинг светофоров</small></span>
+      </router-link>
+
+      <button type="button" class="site-menu" aria-controls="site-nav" :aria-expanded="sidebarOpen"
+              @click="sidebarOpen = !sidebarOpen">
+        <i class="bi" :class="sidebarOpen ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i> Меню
+      </button>
+      <nav id="site-nav" class="site-nav" :class="{ 'is-open': sidebarOpen }" aria-label="Основная навигация" @keydown.esc="closeMenus">
+        <router-link v-for="item in NAV" :key="item.to" :to="item.to" @click="closeMenus">{{ item.label }}</router-link>
+      </nav>
+      <router-link to="/analyze" class="site-cta" @click="closeMenus">Запустить анализ</router-link>
+    </header>
+
+    <main class="site-main" :class="{ 'site-main-home': route.name === 'welcome' }">
+      <div class="site-toolbar">
+        <div v-if="route.name !== 'welcome'" class="site-breadcrumb"><router-link to="/">Главная</router-link><i class="bi bi-chevron-right" aria-hidden="true"></i><span>{{ pageTitle }}</span></div>
+        <div class="site-tools">
+          <router-link to="/incidents?status=new" class="site-bell" aria-label="Новые происшествия">
+            <i class="bi bi-bell" aria-hidden="true"></i><span v-if="newIncidents" class="site-count">{{ newIncidents }}</span>
+          </router-link>
         </div>
       </div>
-      <nav class="nav">
-        <router-link v-for="item in NAV" :key="item.to" :to="item.to" class="nav-item"
-                    @click="sidebarOpen = false">
-          <i class="bi" :class="item.icon"></i>{{ item.label }}
-        </router-link>
+      <h1 v-if="route.name !== 'welcome'" class="site-page-title">{{ pageTitle }}</h1>
+      <router-view :key="route.fullPath" />
+    </main>
+    <footer class="site-footer">
+      <div class="site-footer-brand"><strong>Сигнал</strong><span>Система мониторинга светофоров</span></div>
+      <nav class="site-footer-nav" aria-label="Дополнительные разделы">
+        <router-link v-for="item in FOOTER_NAV" :key="item.to" :to="item.to" @click="closeMenus">{{ item.label }}</router-link>
       </nav>
-      <div class="sidebar-footer">Сигнал · версия 1.0</div>
-    </aside>
-
-    <div class="content">
-      <header class="topbar">
-        <button class="btn secondary small menu-btn" @click="sidebarOpen = !sidebarOpen"
-                aria-label="Меню">
-          <i class="bi bi-list"></i>
-        </button>
-        <div class="topbar-title">{{ pageTitle }}</div>
-        <router-link to="/incidents?status=new" class="topbar-bell" title="Новые происшествия">
-          <i class="bi bi-bell"></i>
-          <span v-if="newIncidents" class="count">{{ newIncidents }}</span>
-        </router-link>
-        <div class="user-select">
-          <i class="bi bi-person-circle"></i>
-          <select :value="selectedUser" @change="switchUser($event.target.value)">
-            <option v-for="user in users" :key="user.id" :value="user.login">
-              {{ user.display_name }}{{ user.is_test ? ' (тестовый)' : '' }}
-            </option>
-          </select>
-        </div>
-      </header>
-
-      <main class="page">
-        <router-view :key="route.fullPath" />
-      </main>
-    </div>
+    </footer>
   </div>
 </template>
