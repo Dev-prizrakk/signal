@@ -12,6 +12,7 @@
 ```
 glm-signal/
 ├── SIGNAL-TASK.md              техническое задание проекта
+├── README.md                   краткое описание: о проекте, стэк, ссылки
 ├── README_PROJECT.md           пользовательская документация
 ├── TECHNICAL_GUIDE.md          этот документ
 ├── backend/
@@ -37,6 +38,7 @@ glm-signal/
 │   │   │   ├── incidents.py    журнал происшествий
 │   │   │   ├── cameras.py      камеры, поток видео, проверка кадра, эталон
 │   │   │   ├── analyze.py      загрузка изображений/пар/видео, демо-пары
+│   │   │   ├── current_state.py каталог локальных пар («Запустить анализ»)
 │   │   │   ├── lights.py      каталог светофоров + история проверок
 │   │   │   └── settings.py     настройки, ручной каталог (inbox)
 │   │   └── services/
@@ -48,13 +50,15 @@ glm-signal/
 ├── frontend/                   Vue 3 + Vite (сборка через bun)
 │   ├── src/lib/api.js          fetch-обёртка, X-User-Login, pollJob
 │   ├── src/lib/format.js       русские названия статусов/типов
-│   ├── src/components/         StatusBadge, JobProgress, LightsTable
-│   └── src/views/              10 экранов (Welcome…Settings)
+│   ├── src/lib/displayText.js  человекочитаемые тексты ошибок/сообщений
+│   ├── src/components/         StatusBadge, JobProgress, LightsTable, ImageCompare (шторка «до/после»), CameraPicker, DayPicker
+│   └── src/views/              маршруты: Welcome, Incidents, CurrentState, Analyses, Settings (+ карточки происшествия и проверки); файлы старых разделов (Cameras, Lights) сохранены, маршруты убраны
 ├── storage/
 │   ├── signal.db               SQLite (создаётся при первом запуске)
 │   ├── uploads/images|videos   загруженные пользователями файлы
 │   ├── pairs/{analysis_id}/    ref.jpg, cur.jpg, cur_aligned.jpg, crops/
 │   ├── frames/{CAM-XX}/        эталонные кадры камер
+│   ├── check-photos/           каталог пар «Запустить анализ» (pair_XX_ref/cur.png, в Git не хранится)
 │   └── inbox/                  ручное добавление изображений
 └── task-source/                исходные материалы (не изменяются)
 ```
@@ -102,6 +106,7 @@ SQLite: `storage/signal.db`, WAL-режим, короткоживущие сое
 | Метод | Путь | Назначение |
 |---|---|---|
 | GET | `/api/overview` | сводка для главной |
+| GET | `/api/overview/day?day=YYYY-MM-DD` | сводка за выбранный день |
 | GET | `/api/users` | список пользователей |
 | GET | `/api/model` | сведения о модели |
 | GET | `/api/incidents` | список (фильтры status, camera_id, type) |
@@ -118,6 +123,10 @@ SQLite: `storage/signal.db`, WAL-режим, короткоживущие сое
 | POST | `/api/analyze/video` | фоновая обработка видео |
 | GET | `/api/analyze/demos` | список демо-пар |
 | POST | `/api/analyze/demos/{id}` | запуск демо-пары |
+| GET | `/api/analyze/current-state` | каталог локальных пар (check-photos) |
+| GET | `/api/analyze/current-state/{pair_id}/frames/{role}` | кадр пары (ref/cur) |
+| POST | `/api/analyze/current-state/{pair_id}/current` | замена текущего кадра пары |
+| POST | `/api/analyze/current-state/{pair_id}/run` | фоновая проверка пары |
 | GET | `/api/jobs/{id}` | статус фонового задания |
 | GET | `/api/lights` | каталог светофоров |
 | GET | `/api/lights/{id}` | карточка + история + происшествия |
@@ -128,6 +137,11 @@ SQLite: `storage/signal.db`, WAL-режим, короткоживущие сое
 | GET | `/api/catalog` | состояние inbox |
 | POST | `/api/catalog/scan` | фоновая индексация inbox |
 | GET | `/api/health` | проверка живости |
+
+Эндпоинты загрузки (`image`/`pair`/`video`, `demos`), камер и светофоров
+в текущем интерфейсе не задействованы — разделы «Анализ», «Камеры» и
+«Светофоры» из веб-панели убраны; API сохранён для доступа извне.
+Основной сценарий интерфейса — каталог пар `/api/analyze/current-state`.
 
 Файлы материалов отдаются с `/storage/...` (StaticFiles), видео камер —
 потоком с поддержкой Range для перемотки в `<video>`.
@@ -152,11 +166,14 @@ FastAPI-приложение собирается в `app/main.py`: статик
 ## 6. Frontend
 
 Vue 3 SPA, история роутинга, тёмная тема из палитры ТЗ
-(#0B1120, #172338, #3B82F6, #22C55E, #F59E0B, #EF4444). Иконки —
-Bootstrap Icons. Опрос заданий — компонент `JobProgress`
-(интервал 1.5 с). Сборка: `bun run build` → `backend/static`
-(раздаётся FastAPI). В dev-режиме Vite проксирует `/api` и `/storage`
-на `127.0.0.1:8002`.
+(#0B1120, #172338, #3B82F6, #22C55E, #F59E0B, #EF4444). Каркас — шапка
+с навигацией и подвалом (`App.vue` + `site.css`), отдельные стили страницы
+проверки — `analysis.css`. Иконки — Bootstrap Icons. Опрос заданий —
+`pollJob` из `lib/api.js` (интервал 1.5 с; компонент `JobProgress`).
+В отчёте проверки — шторка «до/после» `ImageCompare` (ползунок,
+режимы: текущий / совмещённый кадр / кадр с разметкой). Сборка:
+`bun run build` → `backend/static` (раздаётся FastAPI). В dev-режиме Vite
+проксирует `/api` и `/storage` на `127.0.0.1:8002`.
 
 ## 7. Интеграция существующей нейросети
 
@@ -276,16 +293,25 @@ ALERT → severity alert; WARNING → warning; NOT_FOUND c растительн�
 
 ## 12. Добавление новых изображений
 
-Через веб: раздел «Анализ» (изображение / пара / видео).
-Файловое добавление: положить файлы в `storage/inbox` и нажать
-«Индексировать» (Настройки). Пары распознаются `app/cv/pairing.py`
+Основной сценарий веб-панели — **«Запустить анализ»**: локальный каталог
+пар `storage/check-photos/` (`pair_XX_ref.png` + `pair_XX_cur.png`,
+в Git не хранится). Текущий кадр пары можно заменить загрузкой через
+`POST /api/analyze/current-state/{pair_id}/current` (пишет
+`pair_XX_latest.png`, следующая проверка сравнивает эталон с ним).
+Проверки каталога помечаются `demo=1`.
+
+Ручные загрузки и файловое добавление доступны только через API:
+`POST /api/analyze/image|pair|video` и скан `storage/inbox` —
+`POST /api/catalog/scan` (кнопки в интерфейсе убраны вместе с разделом
+«Анализ»). Пары inbox распознаются `app/cv/pairing.py`
 (суффиксы `_ref`/`_cur`, подпапки `ref`/`cur`, manifest csv/json,
 либо временные метки в именах). Обработанные файлы не перемещаются;
 повторный скан берёт только новые/изменённые (по mtime из `catalog_files`).
 
 ## 13. Добавление новых видео
 
-Раздел «Анализ» → «Видеозапись» (до 2 ГБ). Кадры выбираются с интервалом
+Только через API: `POST /api/analyze/video` (до 2 ГБ) — веб-форма
+загрузки убрана вместе с разделом «Анализ». Кадры выбираются с интервалом
 `video_sample_sec` (по умолчанию 30 с), максимум `video_max_frames` (10);
 первый кадр — эталон записи, остальные сравниваются с ним. Каждое
 сравнение — отдельная запись в истории с вердиктами; сводная запись
@@ -303,8 +329,8 @@ ALERT → severity alert; WARNING → warning; NOT_FOUND c растительн�
    (cv2.VideoCapture держит соединение);
 3. регистрация происшествий и каталог работают без изменений.
 
-В текущей версии RTSP-захват не реализован: панели без записи помечены
-«Не подключено» — фиктивных подключений система не показывает.
+В текущей версии RTSP-захват не реализован, а раздел «Камеры» убран
+из веб-панели (API сохранён): фиктивных подключений система не показывает.
 
 ## 15. Замена и дообучение модели
 
