@@ -337,21 +337,27 @@ Frontend: `cd frontend && bun install` (npm также совместим).
 
 ## 18. Запуск
 
-Скрипты в корне проекта:
+Скрипты в корне проекта (Linux/macOS и Windows):
 
-- `./install.sh` — первый запуск: venv, зависимости, скачивание
-  `yolo11n.pt`, проверка весов в `task-source/`, проверка сборки frontend,
-  контрольный импорт модулей;
-- `./start.sh [порт] [хост]` — запуск сервера (по умолчанию
+- **`install.sh` / `install.bat`** — первый запуск: venv, зависимости,
+  скачивание `yolo11n.pt`, проверка весов в `task-source/`, проверка
+  сборки frontend, контрольный импорт модулей. Версия для Windows —
+  обёртка `install.bat` → `install.ps1` (PowerShell, обход
+  ExecutionPolicy; скрипты сохранены в UTF-8 с BOM из-за кириллицы);
+- **`start.sh` / `start.bat`** — запуск сервера (по умолчанию
   `127.0.0.1:8002`), с проверками окружения и понятными сообщениями
-  об отсутствующих материалах.
+  об отсутствующих материалах. Аргументы: `[порт] [хост]`.
 
 Эквивалентные команды без скриптов:
 
 ```bash
 cd backend
-../.venv/bin/python run.py            # 127.0.0.1:8002
-../.venv/bin/python run.py --port 8001 --host 0.0.0.0
+../.venv/bin/python run.py            # Linux/macOS, 127.0.0.1:8002
+```
+
+```bat
+cd backend
+..\.venv\Scripts\python.exe run.py --port 8002 --host 127.0.0.1    & :: Windows
 ```
 
 Frontend dev: `cd frontend && bun run dev` → http://127.0.0.1:5173
