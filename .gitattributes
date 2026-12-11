@@ -1,0 +1,28 @@
+# Детерминированные переводы строк для любой ОС при клонировании.
+
+# Windows-скрипты — всегда CRLF в рабочей копии
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Unix-скрипты — всегда LF
+*.sh text eol=lf
+
+# Остальной текст — как в репозитории (LF)
+*.py text
+*.js text
+*.vue text
+*.css text
+*.html text
+*.yaml text
+*.yml text
+*.md text
+*.json text
+*.txt text
+
+# Бинарные файлы (не трогать)
+*.pt binary
+*.woff binary
+*.woff2 binary
+*.jpg binary
+*.png binary
+*.mp4 binary
