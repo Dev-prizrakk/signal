@@ -528,21 +528,48 @@ def foreground_occludes(ref_bgr, cur_bgr, box, visible):
     return False
 
 
-def vegetation_cover(ref_bgr, cur_bgr, box, min_texture=400.):
-    """Share of the box that turned leafy green on the current frame compared with the reference.
+def vegetation_cover(ref_bgr, cur_bgr, box, min_texture=400., *, support=None):
+    """Increase in leafy green coverage inside the reference housing footprint."""
+    def green(patch):
+        h, s, v = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
+        return (h >= 25) & (h <= 90) & (s >= 40) & (v >= 30)
 
-    Leaves are busy (Laplacian variance of foliage crops is about 460-3300), while an erased light inpainted over
-    a green background is smooth (below 300 in the benchmark), so texture separates the two.
-    """
-    def green(image):
-        patch = crop(image, box)
-        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-        mask = (hsv[..., 0] >= 25) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 40) & (hsv[..., 2] >= 30)
-        texture = float(cv2.Laplacian(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var()) if patch.size else 0.
-        return float(mask.mean()) if mask.size else 0., texture
-    before, _ = green(ref_bgr)
-    after, texture = green(cur_bgr)
-    return max(after - before, 0.) if texture >= min_texture else 0.
+    before, after = crop(ref_bgr, box), crop(cur_bgr, box)
+    if support is None:
+        support = np.ones(after.shape[:2], dtype=bool)
+    else:
+        support = support != 0
+    if not support.any():
+        return 0.
+    before_green, after_green = green(before), green(after)
+    # A thin mask can make a small patch of green look like full coverage.
+    cover = min(after_green.mean() - before_green.mean(),
+                after_green[support].mean() - before_green[support].mean())
+    if cover <= 0:
+        return 0.
+    new_green = after_green & ~before_green & support
+    gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    laplacian = cv2.Laplacian(gray, cv2.CV_32F)
+    texture = min(laplacian.var(), laplacian[new_green].var())
+    return float(cover) if texture >= min_texture else 0.
+
+
+def adjacent_housing_shifted(light, ref, cur, matches):
+    """A nearby face on the same apparent mount shifted toward the missing face."""
+    x, y, w, h = light.box
+    center_x = light.center[0]
+    for i, j in matches.items():
+        neighbor = ref[i]
+        nx, ny, nw, nh = neighbor.box
+        vertical_overlap = min(y+h, ny+nh) - max(y, ny)
+        horizontal_gap = max(nx-x-w, x-nx-nw)
+        if vertical_overlap < .40 * min(h, nh) or horizontal_gap > w:
+            continue
+        before = abs(neighbor.center[0] - center_x)
+        after = abs(cur[j].center[0] - center_x)
+        if before - after >= .15 * w:
+            return True
+    return False
 
 
 def new_lights(current, matched, ref, vehicles, cfg, ref_gray=None, cur_gray=None):

@@ -7,7 +7,7 @@ import numpy as np
 from .alignment import Alignment, FAILURE, align, background_mask
 from .config import PairConfig
 from .detection import detect_frames, moving_boxes, recover_lights, warp_light
-from .rules import (assess, calm_down, door_panel_evidence, foreground_occludes, fragment,
+from .rules import (adjacent_housing_shifted, assess, calm_down, door_panel_evidence, foreground_occludes, fragment,
                     glare_change, housing_similarity, iou, local_exposure_change, local_sharpness,
                     match, match_parallax, missing, mount_type, new_lights, phase_mask, profile_evidence,
                     replacement_evidence, residual_structure, same_housing_edges,
@@ -95,7 +95,8 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                     current.append(candidate)
             matches = match(ref, current, cfg)
         parallax = match_parallax(ref, current, matches, stable, ref_img, result.cur_aligned, cfg)
-        matches.update(parallax)
+        positional_matches = matches
+        matches = matches | parallax
         matched = set(matches.values())
         result.extra_lights = [list(light.box) for i, light in enumerate(current) if i not in matched]
         for i, (light, mount) in enumerate(zip(ref, mounts)):
@@ -141,10 +142,16 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                 status, defect, reason = "OK", None, "Корпус совпадает после совмещения кадров"
                 confidence = light.confidence
             if status in {"ALERT", "WARNING"} and defect in {"removed", "broken"}:
-                cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture)
+                cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture,
+                                         support=light.mask)
                 if cover >= cfg.vegetation_fraction:
-                    status, defect, reason = "NOT_FOUND", None, "Светофор перекрыт растительностью"
-                    other, confidence, metrics = None, 0., {"vegetation_cover": cover}
+                    status, defect = "NOT_FOUND", None
+                    if (other is None and alignment.camera_moved
+                            and adjacent_housing_shifted(light, ref, current, positional_matches)):
+                        reason = "Светофор не виден с текущего ракурса"
+                    else:
+                        reason, metrics = "Светофор перекрыт растительностью", {"vegetation_cover": cover}
+                    other, confidence = None, 0.
             local_exposure = (phase_changed and defect == "removed"
                               and local_exposure_change(ref_gray, registered_gray, light.box))
             if status == "ALERT" and (exposure or local_exposure or
