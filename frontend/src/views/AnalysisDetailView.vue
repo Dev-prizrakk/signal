@@ -1,12 +1,14 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../lib/api'
 import { formatAnalysisStatus, formatDateTime } from '../lib/format'
 import LightsTable from '../components/LightsTable.vue'
+import ImageCompare from '../components/ImageCompare.vue'
 
 const route = useRoute()
 const analysis = ref(null)
+const afterMode = ref('cur')
 
 const SOURCE_TITLE = {
   image: 'Изображение', pair: 'Пара кадров', video: 'Видео',
@@ -19,6 +21,15 @@ onMounted(async () => {
 })
 
 const metricsList = (metrics) => metrics ? Object.entries(metrics).slice(0, 8) : []
+
+// С чем сравнивать эталон в шторке: сырой текущий кадр или совмещённый с эталоном.
+const compareAfter = computed(() => {
+  if (!analysis.value) return null
+  if (afterMode.value === 'aligned' && analysis.value.aligned_url) return analysis.value.aligned_url
+  return analysis.value.cur_url
+})
+const compareAfterTitle = computed(() =>
+  afterMode.value === 'aligned' && analysis.value?.aligned_url ? 'Совмещённый кадр' : 'Текущий кадр')
 </script>
 
 <template>
@@ -96,6 +107,21 @@ const metricsList = (metrics) => metrics ? Object.entries(metrics).slice(0, 8) :
       <p v-else-if="analysis.mode === 'compare'" style="font-size: 12.5px; color: var(--warning); margin: 0 0 12px">
         Кадры не удалось совместить: вердикты по светофорам недостоверны, проверьте пару вручную.
       </p>
+      <div v-if="analysis.ref_url && analysis.cur_url" style="margin-bottom: 12px">
+        <div v-if="analysis.aligned_url" class="row" style="margin-bottom: 8px">
+          <span style="font-size: 12.5px; color: var(--muted)">Сравнивать эталон с:</span>
+          <button class="btn small" :class="{ secondary: afterMode !== 'cur' }"
+                  @click="afterMode = 'cur'">текущим кадром</button>
+          <button class="btn small" :class="{ secondary: afterMode !== 'aligned' }"
+                  @click="afterMode = 'aligned'">совмещённым кадром</button>
+        </div>
+        <ImageCompare :before="analysis.ref_url" :after="compareAfter"
+                      before-label="Эталон" :after-label="compareAfterTitle" />
+        <p style="font-size: 12px; color: var(--muted); margin: 7px 0 0">
+          <i class="bi bi-arrows"></i>
+          Потяните шторку (или воспользуйтесь клавишами ← →), чтобы сравнить кадры.
+        </p>
+      </div>
       <div class="grid cols-3">
         <div class="img-frame">
           <img v-if="analysis.ref_url" :src="analysis.ref_url" alt="Эталонный кадр" />

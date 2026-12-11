@@ -278,6 +278,58 @@ label.field { display: block; font-size: 12.5px; color: var(--muted); margin-bot
 }
 .camera-off i { font-size: 26px; opacity: .55; }
 
+/* ---------- Шторка «до / после» ---------- */
+.img-compare {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 72vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #050a14;
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: pan-y;
+}
+.img-compare:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+.img-compare img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+.ic-badge {
+  position: absolute; top: 10px;
+  background: rgba(11, 17, 32, .74);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 11.5px; font-weight: 600;
+  padding: 3px 9px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.ic-badge.ic-left { left: 10px; }
+.ic-badge.ic-right { right: 10px; }
+.ic-divider {
+  position: absolute; top: 0; bottom: 0; width: 0;
+  border-left: 2px solid rgba(248, 250, 252, .9);
+  box-shadow: 0 0 6px rgba(0, 0, 0, .55);
+  pointer-events: none;
+}
+.ic-handle {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--primary);
+  color: white; font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .55);
+  transition: transform .12s;
+}
+.img-compare:hover .ic-handle,
+.img-compare.dragging .ic-handle { transform: translate(-50%, -50%) scale(1.12); }
+
 /* ---------- Сравнение кадров ---------- */
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 700px) { .compare { grid-template-columns: 1fr; } }
