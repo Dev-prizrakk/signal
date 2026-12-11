@@ -37,10 +37,11 @@ export const api = {
 }
 
 // Опрос фонового задания до завершения.
-export async function pollJob(jobId, { onProgress, interval = 1500, timeout = 20 * 60 * 1000 } = {}) {
+export async function pollJob(jobId, { onProgress, signal, interval = 1500, timeout = 20 * 60 * 1000 } = {}) {
   const started = Date.now()
   for (;;) {
-    const job = await api.get(`/api/jobs/${jobId}`)
+    signal?.throwIfAborted()
+    const job = await request(`/api/jobs/${jobId}`, { signal })
     if (onProgress) onProgress(job)
     if (job.state === 'done' || job.state === 'error') return job
     if (Date.now() - started > timeout) throw new Error('Превышено время ожидания обработки')
