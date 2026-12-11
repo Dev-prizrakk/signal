@@ -400,20 +400,6 @@ def process_pair(ref: np.ndarray, cur: np.ndarray, *, source: str, source_name: 
                 warnings += 1
             lights.append(entry)
 
-        # «Лишние» светофоры текущего кадра — кандидаты на «появился новый».
-        for index, box in enumerate(payload["extra_lights"], len(lights) + 1):
-            entry = {
-                "analysis_id": analysis_id, "id": index, "number": index,
-                "kind": "car", "mount": "unknown",
-                "ref_box": None, "cur_box": list(box),
-                "status": "WARNING", "defect": "added",
-                "reason": "Обнаружен светофор, отсутствующий на эталонном кадре",
-                "confidence": 0., "metrics": {},
-            }
-            _save_crops(analysis_id, ref, aligned, entry)
-            warnings += 1
-            lights.append(entry)
-
         if camera_id is not None:
             _update_catalog(analysis_id, camera_id, lights, created_at)
         _insert_analysis_lights(analysis_id, lights)

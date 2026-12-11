@@ -5,9 +5,44 @@ import numpy as np
 
 from backend.app import cv
 from backend.app.cv.detection import Detection
+from backend.app.services import analyzer
 
 
 class DefectRegressionTests(unittest.TestCase):
+    def test_pair_persists_only_lights_reported_by_engine(self):
+        frame = np.zeros((60, 80, 3), dtype=np.uint8)
+        added = {
+            "id": 1, "status": "WARNING", "defect": "added",
+            "cur_box": [10, 10, 8, 24], "confidence": .95,
+        }
+        with (
+            patch.object(analyzer.cvengine, "analyze_pair") as analyze_pair,
+            patch.object(analyzer, "_new_analysis", return_value=42),
+            patch.object(analyzer, "_save_pair_images", return_value={
+                "ref_path": "ref", "cur_path": "cur", "aligned_path": "aligned",
+            }),
+            patch.object(analyzer, "_save_crops"),
+            patch.object(analyzer, "_insert_analysis_lights") as insert_lights,
+            patch.object(analyzer, "_write_image"),
+            patch.object(analyzer, "_create_incidents"),
+            patch.object(analyzer, "_finish_analysis") as finish,
+        ):
+            result = analyze_pair.return_value
+            result.cur_aligned = None
+            result.to_dict.return_value = {
+                "lights": [added], "extra_lights": [added["cur_box"], [40, 10, 8, 24]],
+                "alignment": {}, "timings_ms": {},
+            }
+            analyzer.process_pair(frame, frame, source="upload", source_name="test")
+
+        analysis_id, lights = insert_lights.call_args.args
+        self.assertEqual(analysis_id, 42)
+        self.assertEqual(lights, [{
+            **added, "analysis_id": 42, "number": 1,
+            "kind": None, "mount": None, "metrics": {},
+        }])
+        self.assertEqual(finish.call_args.kwargs["warnings"], 1)
+
     def setUp(self):
         rng = np.random.default_rng(42)
         self.background = rng.integers(60, 200, (300, 400, 3), dtype=np.uint8)
