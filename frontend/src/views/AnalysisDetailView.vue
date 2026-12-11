@@ -9,6 +9,8 @@ import ImageCompare from '../components/ImageCompare.vue'
 const route = useRoute()
 const analysis = ref(null)
 const afterMode = ref('cur')
+const hasAnnotatedPair = computed(() => Boolean(analysis.value?.annotated_ref_url && analysis.value.annotated_url))
+const showAnnotated = computed(() => afterMode.value === 'annotated' && hasAnnotatedPair.value)
 
 const SOURCE_TITLE = {
   image: 'Изображение', pair: 'Пара кадров', video: 'Видео',
@@ -18,18 +20,22 @@ const STATUS_KIND = { done: 'success', error: 'danger' }
 
 onMounted(async () => {
   analysis.value = await api.get(`/api/analyses/${route.params.id}`)
+  if (hasAnnotatedPair.value) afterMode.value = 'annotated'
 })
 
 const metricsList = (metrics) => metrics ? Object.entries(metrics).slice(0, 8) : []
 
-// С чем сравнивать эталон в шторке: сырой текущий кадр или совмещённый с эталоном.
 const compareAfter = computed(() => {
   if (!analysis.value) return null
+  if (showAnnotated.value) return analysis.value.annotated_url
   if (afterMode.value === 'aligned' && analysis.value.aligned_url) return analysis.value.aligned_url
   return analysis.value.cur_url
 })
-const compareAfterTitle = computed(() =>
-  afterMode.value === 'aligned' && analysis.value?.aligned_url ? 'Совмещённый кадр' : 'Текущий кадр')
+const compareAfterTitle = computed(() => {
+  if (showAnnotated.value) return 'Сейчас (разметка)'
+  if (afterMode.value === 'aligned' && analysis.value?.aligned_url) return 'Совмещённый кадр'
+  return 'Текущий кадр'
+})
 </script>
 
 <template>
@@ -108,15 +114,20 @@ const compareAfterTitle = computed(() =>
         Кадры не удалось совместить: вердикты по светофорам недостоверны, проверьте пару вручную.
       </p>
       <div v-if="analysis.ref_url && analysis.cur_url" style="margin-bottom: 12px">
-        <div v-if="analysis.aligned_url" class="row" style="margin-bottom: 8px">
+        <div v-if="analysis.aligned_url || hasAnnotatedPair" class="row" style="margin-bottom: 8px">
           <span style="font-size: 12.5px; color: var(--muted)">Сравнивать эталон с:</span>
           <button class="btn small" :class="{ secondary: afterMode !== 'cur' }"
+                  :aria-pressed="afterMode === 'cur'"
                   @click="afterMode = 'cur'">текущим кадром</button>
-          <button class="btn small" :class="{ secondary: afterMode !== 'aligned' }"
+          <button v-if="analysis.aligned_url" class="btn small" :class="{ secondary: afterMode !== 'aligned' }"
+                  :aria-pressed="afterMode === 'aligned'"
                   @click="afterMode = 'aligned'">совмещённым кадром</button>
+          <button v-if="hasAnnotatedPair" class="btn small" :class="{ secondary: !showAnnotated }"
+                  :aria-pressed="showAnnotated"
+                  @click="afterMode = 'annotated'">с разметкой</button>
         </div>
-        <ImageCompare :before="analysis.ref_url" :after="compareAfter"
-                      before-label="Эталон" :after-label="compareAfterTitle" />
+        <ImageCompare :before="showAnnotated ? analysis.annotated_ref_url : analysis.ref_url" :after="compareAfter"
+                      :before-label="showAnnotated ? 'Эталон (разметка)' : 'Эталон'" :after-label="compareAfterTitle" />
         <p style="font-size: 12px; color: var(--muted); margin: 7px 0 0">
           <i class="bi bi-arrows"></i>
           Потяните шторку (или воспользуйтесь клавишами ← →), чтобы сравнить кадры.

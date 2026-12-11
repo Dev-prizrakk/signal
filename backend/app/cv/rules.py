@@ -33,6 +33,27 @@ def match(ref, cur, cfg):
     return {i: int(j) for i, j in enumerate(assignments) if j >= 0}
 
 
+def match_relocated(ref, cur, matches, stable, ref_image, cur_image, cfg):
+    """Identify a unique relocated housing after ordinary matching leaves both boxes unused."""
+    used = set(matches.values())
+    candidates = []
+    for i, a in enumerate(ref):
+        if i in matches or i in stable or a.confidence < cfg.reliable_confidence:
+            continue
+        for j, b in enumerate(cur):
+            if j in used or a.kind != b.kind or b.confidence < cfg.reliable_confidence:
+                continue
+            if np.linalg.norm(np.subtract(a.center, b.center)) > 2 * max(a.box[2:]):
+                continue
+            if any(min(u, v) < .70 * max(u, v) for u, v in zip(a.box[2:], b.box[2:])):
+                continue
+            similarity, _, _ = _appearance(ref_image, cur_image, a, b, unknown=0.)
+            if similarity >= .75:
+                candidates.append((i, j))
+    return {i: j for i, j in candidates
+            if sum(u == i for u, _ in candidates) == sum(v == j for _, v in candidates) == 1}
+
+
 def crop(frame, box):
     x, y, w, h = box
     return frame[y:y+h, x:x+w]
@@ -168,7 +189,7 @@ def profile_evidence(light, gray, cfg, full_width=False, excluded=None):
     return best
 
 
-def _appearance(ref_image, cur_image, ref, cur):
+def _appearance(ref_image, cur_image, ref, cur, *, unknown=1.):
     def normalized(image, light):
         original = crop(image, light.box)
         patch = cv2.resize(original, (24, 36), interpolation=cv2.INTER_LINEAR)
@@ -187,7 +208,7 @@ def _appearance(ref_image, cur_image, ref, cur):
     b, mask_b, contrast_b = normalized(cur_image, cur)
     common = mask_a & mask_b
     if common.sum() < .30 * min(mask_a.sum(), mask_b.sum()) or not common.any() or min(contrast_a, contrast_b) < 8:
-        return 1., 0., 0.
+        return unknown, 0., 0.
     error = np.abs(a-b)
     interior = cv2.erode(common.astype(np.uint8), np.ones((3, 3), np.uint8)) != 0
     if interior.any():
@@ -442,20 +463,21 @@ def assess(ref, cur, ref_image, cur_image, mount, cfg):
     return status, defect, reason, metrics
 
 
+UNCONFIRMED_MISSING = "Светофор не найден на прежнем месте — проверить"
+
+
 def missing(light, gray, visible, vehicles, cfg):
     x, y, w, h = light.box
     box = np.float32([[x, y], [x+w, y], [x+w, y+h], [x, y+h]])
     if float(crop(visible, light.box).mean()) < .8:
-        return "NOT_FOUND", None, "Область светофора за пределами текущего кадра"
+        return "WARNING", None, UNCONFIRMED_MISSING
     for vehicle in vehicles:
         intersection, _ = cv2.intersectConvexConvex(box, vehicle)
         if intersection >= cfg.occlusion_fraction * w * h:
             return "NOT_FOUND", None, "Светофор перекрыт транспортом или другим движущимся объектом"
     patch = gray[max(y-h, 0):y+2*h, max(x-w, 0):x+2*w]
-    if patch.mean() < cfg.dark_mean:
-        return "NOT_FOUND", None, "Область светофора слишком тёмная"
-    if patch.std() < cfg.low_contrast:
-        return "NOT_FOUND", None, "Недостаточный контраст в области светофора"
+    if patch.mean() < cfg.dark_mean or patch.std() < cfg.low_contrast:
+        return "WARNING", None, UNCONFIRMED_MISSING
     return "ALERT", "removed", "Светофор отсутствует в видимой области"
 
 
@@ -505,21 +527,48 @@ def foreground_occludes(ref_bgr, cur_bgr, box, visible):
     return False
 
 
-def vegetation_cover(ref_bgr, cur_bgr, box, min_texture=400.):
-    """Share of the box that turned leafy green on the current frame compared with the reference.
+def vegetation_cover(ref_bgr, cur_bgr, box, min_texture=400., *, support=None):
+    """Increase in leafy green coverage inside the reference housing footprint."""
+    def green(patch):
+        h, s, v = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
+        return (h >= 25) & (h <= 90) & (s >= 40) & (v >= 30)
 
-    Leaves are busy (Laplacian variance of foliage crops is about 460-3300), while an erased light inpainted over
-    a green background is smooth (below 300 in the benchmark), so texture separates the two.
-    """
-    def green(image):
-        patch = crop(image, box)
-        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-        mask = (hsv[..., 0] >= 25) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 40) & (hsv[..., 2] >= 30)
-        texture = float(cv2.Laplacian(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var()) if patch.size else 0.
-        return float(mask.mean()) if mask.size else 0., texture
-    before, _ = green(ref_bgr)
-    after, texture = green(cur_bgr)
-    return max(after - before, 0.) if texture >= min_texture else 0.
+    before, after = crop(ref_bgr, box), crop(cur_bgr, box)
+    if support is None:
+        support = np.ones(after.shape[:2], dtype=bool)
+    else:
+        support = support != 0
+    if not support.any():
+        return 0.
+    before_green, after_green = green(before), green(after)
+    # A thin mask can make a small patch of green look like full coverage.
+    cover = min(after_green.mean() - before_green.mean(),
+                after_green[support].mean() - before_green[support].mean())
+    if cover <= 0:
+        return 0.
+    new_green = after_green & ~before_green & support
+    gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    laplacian = cv2.Laplacian(gray, cv2.CV_32F)
+    texture = min(laplacian.var(), laplacian[new_green].var())
+    return float(cover) if texture >= min_texture else 0.
+
+
+def adjacent_housing_shifted(light, ref, cur, matches):
+    """A nearby face on the same apparent mount shifted toward the missing face."""
+    x, y, w, h = light.box
+    center_x = light.center[0]
+    for i, j in matches.items():
+        neighbor = ref[i]
+        nx, ny, nw, nh = neighbor.box
+        vertical_overlap = min(y+h, ny+nh) - max(y, ny)
+        horizontal_gap = max(nx-x-w, x-nx-nw)
+        if vertical_overlap < .40 * min(h, nh) or horizontal_gap > w:
+            continue
+        before = abs(neighbor.center[0] - center_x)
+        after = abs(cur[j].center[0] - center_x)
+        if before - after >= .15 * w:
+            return True
+    return False
 
 
 def new_lights(current, matched, ref, vehicles, cfg, ref_gray=None, cur_gray=None):
@@ -599,28 +648,28 @@ def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, si
               residual=0., blurred=False):
     """Keep weak geometry evidence from raising a warning.
 
-    The detector mask follows the lit lamp segments, so size, axis and appearance of a light move with the signal
-    phase and the exposure. A warning is therefore trusted only when the pair has no phase or exposure change, the
-    detection is reliable and the housing structure (housing_similarity) really disagrees. Alert rules are not
-    touched, except for a weakly detected light whose housing is still visible at the old place.
+    The detector mask follows the lit lamp segments, so phase and exposure can change the apparent shape.
+    A strong structural disagreement can still confirm a geometric warning if detection confidence is high.
     """
     if status == "ALERT" and defect == "removed" and residual >= cfg.residual_max:
         # Edges are still at the old place: a housing the detector missed, a cabinet or a blurred light.
-        return "NOT_FOUND", None, ("Изображение искажено (капли/размытие)" if blurred
-                                   else "На прежнем месте виден объект, светофор не найден детектором")
+        reason = f"{UNCONFIRMED_MISSING} (изображение искажено)" if blurred else UNCONFIRMED_MISSING
+        return "WARNING", None, reason
     if (status == "ALERT" and defect == "removed" and confidence < cfg.reliable_confidence
             and similarity >= cfg.housing_visible):
         return "WARNING", defect, "Корпус виден на прежнем месте, уверенность детектора низкая"
     if status != "WARNING":
         return status, defect, reason
     unreliable = exposure or phase_changed or confidence < cfg.reliable_confidence
-    if defect in GEOMETRIC and (unreliable or similarity >= cfg.same_structure):
-        return "OK", None, "Изменение корпуса не подтверждено: фаза сигнала, освещение или слабая детекция"
+    if defect in GEOMETRIC:
+        strong_change = confidence >= cfg.reliable_confidence and similarity < cfg.strong_change
+        if (unreliable and not strong_change) or similarity >= cfg.same_structure:
+            return "OK", None, "Изменение корпуса не подтверждено: фаза сигнала, освещение или слабая детекция"
     if defect == "removed":
         if similarity >= cfg.same_structure:
             return "OK", None, "Корпус совпадает по структуре"
         if unreliable:
-            return "NOT_FOUND", None, "Светофор не найден: освещение или фаза сигнала изменились"
+            return "WARNING", None, UNCONFIRMED_MISSING
     return status, defect, reason
 
 
