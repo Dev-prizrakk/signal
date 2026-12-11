@@ -51,10 +51,10 @@ class DefectRegressionTests(unittest.TestCase):
         self.ref[132:168, 192:208] = rng.integers(30, 95, (36, 16, 3), dtype=np.uint8)
         self.light = Detection((192, 132, 16, 36), np.ones((36, 16), np.uint8), "car", .95)
 
-    def analyze(self, current, detections):
+    def analyze(self, current, detections, objects=()):
         with (
             patch.object(cv, "detect_frames", return_value=([self.light], detections)),
-            patch.object(cv, "moving_boxes", return_value=([], [])),
+            patch.object(cv, "moving_boxes", return_value=([], objects)),
             patch.object(cv, "recover_lights", return_value=[]),
         ):
             result = cv.analyze_pair(self.ref, current)
@@ -74,8 +74,25 @@ class DefectRegressionTests(unittest.TestCase):
         current = self.ref.copy()
         current[127:173, 187:213] = 22
         light = self.analyze(current, [])
+        self.assertEqual((light.status, light.defect), ("WARNING", None))
+        self.assertEqual(light.reason, "Светофор не найден на прежнем месте — проверить")
+
+    def test_detected_moving_occlusion_is_not_found(self):
+        current = self.ref.copy()
+        current[127:173, 187:213] = 22
+        light = self.analyze(current, [], [(187, 127, 213, 173)])
         self.assertEqual((light.status, light.defect), ("NOT_FOUND", None))
-        self.assertEqual(light.reason, "Место светофора перекрыто новым объектом")
+        self.assertIn("движущимся объектом", light.reason)
+
+    def test_vegetation_warning_registers_a_vegetation_incident(self):
+        light = {"number": 1, "status": "WARNING", "defect": "vegetation"}
+        with (
+            patch.object(analyzer.db, "query_one", return_value=None),
+            patch.object(analyzer.db, "execute", return_value=42) as execute,
+        ):
+            result = analyzer._create_incidents(1, None, [light], False, "now", "ref", "cur")
+        self.assertEqual(result, [42])
+        self.assertEqual(execute.call_args_list[0].args[1][5:7], ("Перекрытие растительностью",) * 2)
 
     def test_removed_housing_remains_an_alert(self):
         light = self.analyze(self.background, [])

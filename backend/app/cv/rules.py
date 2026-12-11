@@ -463,20 +463,21 @@ def assess(ref, cur, ref_image, cur_image, mount, cfg):
     return status, defect, reason, metrics
 
 
+UNCONFIRMED_MISSING = "Светофор не найден на прежнем месте — проверить"
+
+
 def missing(light, gray, visible, vehicles, cfg):
     x, y, w, h = light.box
     box = np.float32([[x, y], [x+w, y], [x+w, y+h], [x, y+h]])
     if float(crop(visible, light.box).mean()) < .8:
-        return "NOT_FOUND", None, "Область светофора за пределами текущего кадра"
+        return "WARNING", None, UNCONFIRMED_MISSING
     for vehicle in vehicles:
         intersection, _ = cv2.intersectConvexConvex(box, vehicle)
         if intersection >= cfg.occlusion_fraction * w * h:
             return "NOT_FOUND", None, "Светофор перекрыт транспортом или другим движущимся объектом"
     patch = gray[max(y-h, 0):y+2*h, max(x-w, 0):x+2*w]
-    if patch.mean() < cfg.dark_mean:
-        return "NOT_FOUND", None, "Область светофора слишком тёмная"
-    if patch.std() < cfg.low_contrast:
-        return "NOT_FOUND", None, "Недостаточный контраст в области светофора"
+    if patch.mean() < cfg.dark_mean or patch.std() < cfg.low_contrast:
+        return "WARNING", None, UNCONFIRMED_MISSING
     return "ALERT", "removed", "Светофор отсутствует в видимой области"
 
 
@@ -654,8 +655,8 @@ def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, si
     """
     if status == "ALERT" and defect == "removed" and residual >= cfg.residual_max:
         # Edges are still at the old place: a housing the detector missed, a cabinet or a blurred light.
-        return "NOT_FOUND", None, ("Изображение искажено (капли/размытие)" if blurred
-                                   else "На прежнем месте виден объект, светофор не найден детектором")
+        reason = f"{UNCONFIRMED_MISSING} (изображение искажено)" if blurred else UNCONFIRMED_MISSING
+        return "WARNING", None, reason
     if (status == "ALERT" and defect == "removed" and confidence < cfg.reliable_confidence
             and similarity >= cfg.housing_visible):
         return "WARNING", defect, "Корпус виден на прежнем месте, уверенность детектора низкая"
@@ -668,7 +669,7 @@ def calm_down(status, defect, reason, *, exposure, phase_changed, confidence, si
         if similarity >= cfg.same_structure:
             return "OK", None, "Корпус совпадает по структуре"
         if unreliable:
-            return "NOT_FOUND", None, "Светофор не найден: освещение или фаза сигнала изменились"
+            return "WARNING", None, UNCONFIRMED_MISSING
     return status, defect, reason
 
 

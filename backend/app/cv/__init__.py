@@ -7,7 +7,8 @@ import numpy as np
 from .alignment import Alignment, FAILURE, align, background_mask
 from .config import PairConfig
 from .detection import detect_frames, moving_boxes, recover_lights, warp_light
-from .rules import (adjacent_housing_shifted, assess, calm_down, door_panel_evidence, foreground_occludes, fragment,
+from .rules import (UNCONFIRMED_MISSING, adjacent_housing_shifted, assess, calm_down, door_panel_evidence,
+                    foreground_occludes, fragment,
                     glare_change, housing_similarity, iou, local_exposure_change, local_sharpness,
                     match, match_relocated, missing, mount_type, new_lights, phase_mask, profile_evidence,
                     replacement_evidence, residual_structure, same_housing_edges,
@@ -146,20 +147,21 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                 if (status == "OK" and i not in stable and metrics["appearance_sim"] < .70
                         and fragment(light, ref_gray, registered_gray, cfg, excluded)):
                     status, defect, reason = "ALERT", "broken", "Часть корпуса сохранилась, остальная часть не видна"
-            if i in stable and (status != "NOT_FOUND" or other is not None):
+            if i in stable and (other is not None or defect is not None):
                 status, defect, reason = "OK", None, "Корпус совпадает после совмещения кадров"
                 confidence = light.confidence
             if status in {"ALERT", "WARNING"} and defect in {"removed", "broken"}:
                 cover = vegetation_cover(ref_img, result.cur_aligned, light.box, cfg.vegetation_texture,
                                          support=light.mask)
                 if cover >= cfg.vegetation_fraction:
-                    status, defect = "NOT_FOUND", None
+                    status = "WARNING"
                     if (other is None and alignment.camera_moved
                             and adjacent_housing_shifted(light, ref, current, matches)):
-                        reason = "Светофор не виден с текущего ракурса"
+                        defect, reason = None, UNCONFIRMED_MISSING
                     else:
-                        reason, metrics = "Светофор перекрыт растительностью", {"vegetation_cover": cover}
-                    other, confidence = None, 0.
+                        defect, reason = "vegetation", "Светофор перекрыт растительностью"
+                        metrics = {"vegetation_cover": cover}
+                    other, cur_confidence, confidence = None, None, 0.
             local_exposure = (phase_changed and defect == "removed"
                               and local_exposure_change(ref_gray, registered_gray, light.box))
             if status == "ALERT" and (exposure or local_exposure or
@@ -184,7 +186,7 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                     status, reason = "WARNING", "Фаза сигнала изменилась, изменение корпуса не подтверждено"
             if (status == "ALERT" and defect == "removed"
                     and foreground_occludes(ref_img, result.cur_aligned, light.box, visible)):
-                status, defect, reason = "NOT_FOUND", None, "Место светофора перекрыто новым объектом"
+                status, defect, reason = "WARNING", None, UNCONFIRMED_MISSING
                 confidence = 0.
             if status in {"ALERT", "WARNING"}:
                 similarity, _ = housing_similarity(ref_img, result.cur_aligned, light.box)
@@ -198,11 +200,10 @@ def analyze_pair(ref_img: np.ndarray, cur_img: np.ndarray, cfg: PairConfig | Non
                                                    similarity=similarity, cfg=cfg, residual=residual,
                                                    blurred=blurred)
                 metrics = {**metrics, "housing_similarity": similarity}
-                if status in {"OK", "NOT_FOUND"}:
-                    confidence = 0. if status == "NOT_FOUND" else light.confidence
-                    if status == "NOT_FOUND":
-                        other = None
-                        cur_confidence = None
+                if status == "OK":
+                    confidence = light.confidence
+                elif defect is None:
+                    other, cur_confidence, confidence = None, None, 0.
             # Housing similarity cannot refute evidence outside the housing.
             if (status == "OK" and other is not None and not exposure and not phase_changed
                     and min(light.confidence, other.confidence) >= cfg.reliable_confidence

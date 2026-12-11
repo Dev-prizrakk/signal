@@ -28,9 +28,9 @@ DEFECT_TITLES = {
     "rotation": "Изменение положения (поворот корпуса)",
     "replaced": "Изменение типа или конфигурации",
     "door_open": "Другие визуальные изменения",
+    "vegetation": "Перекрытие растительностью",
     "added": "Появление дополнительного светофора",
 }
-VEGETATION_TITLE = "Перекрытие растительностью"
 UNKNOWN_TITLE = "Неопределённое отклонение"
 
 STATUS_TITLES = {
@@ -54,6 +54,7 @@ DEFECT_CAPTIONS = {
     "rotation": "Развернут",
     "replaced": "Некорректно: изменён корпус",
     "door_open": "Открыта дверца",
+    "vegetation": "Перекрыт растительностью",
     "added": "Новый светофор",
 }
 OVERLAY_COLORS = {
@@ -165,7 +166,7 @@ def annotate(image: np.ndarray, lights: list[dict]) -> np.ndarray:
 
 def incident_title(defect: str | None, status: str, reason: str) -> str:
     if "растительност" in reason:
-        return VEGETATION_TITLE
+        return DEFECT_TITLES["vegetation"]
     if defect in DEFECT_TITLES:
         return DEFECT_TITLES[defect]
     if status == "WARNING":
@@ -324,10 +325,7 @@ def _create_incidents(analysis_id: int, camera_id: int | None, lights: list[dict
         defect = light.get("defect")
         reason = light.get("reason") or ""
         vegetation = "растительност" in reason
-        if status not in ("WARNING", "ALERT") and not vegetation:
-            continue
-        # Шумовые NOT_FOUND (транспорт, темнота, границы кадра) не регистрируем.
-        if status == "NOT_FOUND" and not vegetation:
+        if status not in ("WARNING", "ALERT") and not (status == "NOT_FOUND" and vegetation):
             continue
         if light.get("number") is None:
             continue

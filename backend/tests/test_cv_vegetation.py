@@ -37,9 +37,9 @@ class VegetationOcclusionTests(unittest.TestCase):
         green += rng.integers(-20, 21, size=(36, 16, 1))
         current[132:168, 160:176] = green
 
-        for sibling_x, reason in (
-            (184, "Светофор перекрыт растительностью"),
-            (180, "Светофор не виден с текущего ракурса"),
+        for sibling_x, defect, reason in (
+            (184, "vegetation", "Светофор перекрыт растительностью"),
+            (180, None, "Светофор не найден на прежнем месте — проверить"),
         ):
             with self.subTest(sibling_x=sibling_x):
                 placed = current.copy()
@@ -54,5 +54,5 @@ class VegetationOcclusionTests(unittest.TestCase):
                     result = cv.analyze_pair(reference, moved)
                 self.assertTrue(result.alignment.camera_moved)
                 light = result.lights[0]
-                self.assertEqual((light.status, light.defect), ("NOT_FOUND", None))
+                self.assertEqual((light.status, light.defect), ("WARNING", defect))
                 self.assertEqual(light.reason, reason)
