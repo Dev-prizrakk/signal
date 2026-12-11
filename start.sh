@@ -32,4 +32,5 @@ fi
 
 # База данных и демо-камеры создаются автоматически при первом старте.
 echo "«Сигнал» запускается на http://$HOST:$PORT (остановка: Ctrl+C)"
+mkdir -p storage
 exec "$VENV/bin/python" backend/run.py --port "$PORT" --host "$HOST"

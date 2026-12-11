@@ -20,8 +20,8 @@ pairs:
   match_radius: 0.8
   match_min_px: 12
   match_iou_weight: 0.35
-  tilt_warn_deg: 6
-  tilt_alert_deg: 10
+  tilt_warn_deg: 10
+  tilt_alert_deg: 13
   shift_warn_ratio: 0.13
   shift_alert_ratio: 0.20
   shift_min_px: 3

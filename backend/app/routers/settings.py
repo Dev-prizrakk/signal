@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .. import db
-from ..db import get_setting, set_setting
+from ..db import DEFAULT_SETTINGS, get_setting, set_setting
 from ..services import analyzer, jobs
 from ..settings import INBOX_DIR
 
@@ -26,13 +26,7 @@ SETTING_RANGES = {
 @api.get("/settings")
 def get_settings() -> dict:
     return {key: get_setting(key, default)
-            for key, default in {
-                "model_conf": 0.25,
-                "video_sample_sec": 30,
-                "video_max_frames": 10,
-                "tilt_warn_deg": 6.0,
-                "tilt_alert_deg": 10.0,
-            }.items()}
+            for key, default in DEFAULT_SETTINGS.items()}
 
 
 class SettingsUpdate(BaseModel):

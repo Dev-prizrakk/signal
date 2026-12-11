@@ -143,8 +143,8 @@ DEFAULT_SETTINGS = {
     "model_conf": 0.25,
     "video_sample_sec": 30,
     "video_max_frames": 10,
-    "tilt_warn_deg": 6.0,
-    "tilt_alert_deg": 10.0,
+    "tilt_warn_deg": 10.0,
+    "tilt_alert_deg": 13.0,
 }
 
 # Простые миграции для существующей базы.
